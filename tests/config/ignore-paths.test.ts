@@ -48,7 +48,7 @@ describe("IGNORE_PATHS: the tool ships no repository scope", () => {
 });
 
 describe("IGNORE_DIRS: the three names every repository has", () => {
-	it("keeps the dependencies, the generated output and the tool folders", () => {
+	it("keeps the dependencies and version control", () => {
 		for (const name of ["node_modules", ".git", ".github"]) {
 			expect([name, IGNORE_DIRS.includes(name)]).toEqual([name, true]);
 		}
