@@ -12,26 +12,31 @@
 // Facets never edit core facts. A facet that throws is isolated and reported — a
 // broken reader must not take the analysis of a file down with it.
 
-import { notice } from "../report/notices";
-import { reasonOf } from "../utils/reason";
+import { notice } from "@md-code/follow-architecture/report/notices";
+import { reasonOf } from "@md-code/follow-architecture/utils/reason";
 import * as react from "./react";
 import * as vue from "./vue";
 import * as angular from "./angular";
-import type { Candidate } from "../entities/facts";
+import * as test from "./test";
+import type { Candidate } from "@md-code/follow-architecture/entities/facts";
 import type { FacetContext, FrameworkFacet } from "./facet";
 
 // The built-in facets, by id. Adding a framework is a module plus an entry here —
-// the engine never changes.
+// the engine never changes. `test` is a reader like the others: it reads the same
+// file for a different question, and the order is what makes `id` deterministic
+// (a component reading wins over the test reading on the same candidate).
 const REGISTRY: Record<string, () => FrameworkFacet> = {
 	react: () => react,
 	vue: () => vue,
 	angular: () => angular,
+	test: () => test,
 };
 
 let cache: FrameworkFacet[] | null = null;
 const warned = new Set<string>();
 
-const isFacet = (facet: FrameworkFacet): boolean => Boolean(facet.id) && typeof facet.applies === "function" && typeof facet.enrich === "function";
+const isFacet = (facet: FrameworkFacet): boolean =>
+	Boolean(facet.id) && typeof facet.applies === "function" && typeof facet.enrich === "function";
 
 const facets = (): FrameworkFacet[] => {
 	if (cache) return cache;
@@ -50,7 +55,7 @@ const facets = (): FrameworkFacet[] => {
 };
 
 // `ctx` is the run context a facet may ask about: the file, its path, its text.
-// Enrichment happens once per file, before classification, so a code role can be
+// Enrichment happens once per file, before classification, so a code entity can be
 // defined on a framework fact just like on `kind`.
 const enrich = (candidates: Candidate[], ctx: FacetContext): Candidate[] => {
 	for (const facet of facets()) {

@@ -19,10 +19,9 @@ const walk = (dir: string, out: string[] = []): string[] => {
 
 const aliases = {
 	"@md/styles": "packages/styles/index.ts",
-	"@md/components": "packages/components/index.ts",
-	"@md/sections": "packages/sections/index.ts",
-	"@md/types": "packages/types/index.ts",
-	"@md/utils": "packages/utils/index.ts",
+	"@md-code/components": "packages/components/index.ts",
+	"@md-code/sections": "packages/sections/index.ts",
+	"@md-code/utils": "packages/utils/index.ts",
 };
 
 describe("probe real md-starter", () => {
@@ -49,9 +48,13 @@ describe("probe real md-starter", () => {
 				const facts = css.templateFacts(template);
 				for (const d of facts.declarations) {
 					if (!d.resolution) continue;
-					const vals = d.resolution.resolvedValues.map((v) => `${v.value}${v.valid === false ? `[INVALID:${v.problems.map((p) => p.kind).join(",")}]` : ""}`);
+					const vals = d.resolution.resolvedValues.map(
+						(v) => `${v.value}${v.valid === false ? `[INVALID:${v.problems.map((p) => p.kind).join(",")}]` : ""}`,
+					);
 					const unres = d.resolution.unresolved.map((u) => `UNRESOLVED(${u.kind})`);
-					out.push(`${d.prop}: raw=${JSON.stringify(d.resolution.rawValue)} -> ${[...vals, ...unres].join(" | ") || "<none>"}`);
+					out.push(
+						`${d.prop}: raw=${JSON.stringify(d.resolution.rawValue)} -> ${[...vals, ...unres].join(" | ") || "<none>"}`,
+					);
 				}
 			}
 		}

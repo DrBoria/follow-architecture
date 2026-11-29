@@ -1,26 +1,29 @@
 "use strict";
 
 // The tree screen's styled pieces and the node-detail sections: the paths, the
-// roles that may live here, the local graph with its kind filters, the sample,
+// entities that may live here, the local graph with its kind filters, the sample,
 // and the findings in this folder.
 
 import React from "react";
 import styled from "styled-components";
-import { Badge, Subtle } from "../../components/ui";
-import { CodePanel } from "../../components/code-preview/CodePanel";
-import { AccessGraph } from "../../components/AccessGraph";
-import { categoryColor } from "../../theme";
-import { navigate } from "../../utils/router";
-import type { NodeSummary, RoleSummary } from "../../../../../entities/overview-summaries";
-import type { EnrichedFinding } from "../../../../../entities/enriched-finding";
-import type { AccessEdge } from "../../../../../entities/access-graph";
+import { Badge, Subtle } from "@md-code/follow-architecture/report/user-report/src/components/ui";
+import { CodeView } from "@md-code/components/code-view";
+import { highlight } from "@md-code/follow-architecture/report/user-report/src/highlight";
+import { GraphView } from "@md-code/follow-architecture/report/user-report/src/components/GraphView";
+import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
+import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
+import type { NodeSummary, EntitySummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
+import type { AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
 
 const Layout = styled.div`
 	display: grid;
 	grid-template-columns: minmax(0, 1.1fr) minmax(340px, 1fr);
 	gap: 16px;
 	align-items: start;
-	@media (max-width: 900px) { grid-template-columns: 1fr; }
+	@media (max-width: 900px) {
+		grid-template-columns: 1fr;
+	}
 `;
 
 const TreeBox = styled.div`
@@ -62,7 +65,9 @@ const FindingRow = styled.button<{ $color: string }>`
 	padding: 3px 0 3px 8px;
 	cursor: pointer;
 	color: ${(p) => p.theme.color.text};
-	&:hover { background: rgba(255, 255, 255, 0.04); }
+	&:hover {
+		background: rgba(255, 255, 255, 0.04);
+	}
 `;
 
 const FileLink = styled.span`
@@ -72,7 +77,7 @@ const FileLink = styled.span`
 	white-space: nowrap;
 `;
 
-// The same colour-coded action filters as the Code Roles screen.
+// The same colour-coded action filters as the Entities screen.
 const FilterBar = styled.div`
 	display: flex;
 	gap: 6px;
@@ -93,20 +98,29 @@ const KindButton = styled.button<{ $active?: boolean; $color?: string }>`
 	color: ${(p) => p.$color ?? p.theme.color.text};
 	background: ${(p) => (p.$active ? `${p.$color}2e` : `${p.$color}14`)};
 	border: 1px solid ${(p) => (p.$active ? `${p.$color}cc` : `${p.$color}55`)};
-	&:hover { border-color: ${(p) => p.$color}; background: ${(p) => `${p.$color}24`}; }
+	&:hover {
+		border-color: ${(p) => p.$color};
+		background: ${(p) => `${p.$color}24`};
+	}
 `;
 
-// The roles that may live here, plus the closed-folder flag.
-const RolesSection = ({ node, nodeRoles }: { node: NodeSummary; nodeRoles: readonly RoleSummary[] }): React.JSX.Element => (
+// The entities that may live here, plus the closed-folder flag.
+const EntitiesSection = ({
+	node,
+	nodeEntities,
+}: {
+	node: NodeSummary;
+	nodeEntities: readonly EntitySummary[];
+}): React.JSX.Element => (
 	<Section>
 		<Label>code that may live here</Label>
 		<div style={{ display: "flex", gap: 5, flexWrap: "wrap" }}>
-			{nodeRoles.map((r) => (
+			{nodeEntities.map((r) => (
 				<Badge key={r.slug} color="#b48ef0">
 					{r.slug}
 				</Badge>
 			))}
-			{!nodeRoles.length ? <Badge>structure only</Badge> : null}
+			{!nodeEntities.length ? <Badge>structure only</Badge> : null}
 			{node.closed ? <Badge color="#fbbf24">closed folder</Badge> : null}
 		</div>
 	</Section>
@@ -142,10 +156,21 @@ const LocalGraphSection = (ask: LocalGraphAsk): React.JSX.Element => {
 							</KindButton>
 						))}
 					</FilterBar>
-					<AccessGraph nodes={localNodes} edges={shownEdges} kindColors={colors} focus={node.slug} height={220} />
+					<GraphView
+						scene={{
+							nodes: localNodes,
+							edges: shownEdges,
+							kindColors: colors,
+							focus: node.slug,
+							height: 220,
+							start: "fit",
+						}}
+					/>
 				</>
 			) : (
-				<Subtle>no action names this folder — nothing is imported or used in it, and it imports or uses nothing.</Subtle>
+				<Subtle>
+					no action names this folder — nothing is imported or used in it, and it imports or uses nothing.
+				</Subtle>
 			)}
 		</Section>
 	);
@@ -177,10 +202,20 @@ const SampleSection = ({ node }: { node: NodeSummary }): React.JSX.Element | nul
 	return (
 		<Section>
 			<Label>what it looks like</Label>
-			<CodePanel title={node.sample.file} code={node.sample.lines.join("\n")} max="150px" />
+			<CodeView highlight={highlight} title={node.sample.file} code={node.sample.lines.join("\n")} max="150px" />
 		</Section>
 	);
 };
 
-export { Layout, TreeBox, Section, Label, PathLine, RolesSection, LocalGraphSection, FindingsSection, SampleSection };
+export {
+	Layout,
+	TreeBox,
+	Section,
+	Label,
+	PathLine,
+	EntitiesSection,
+	LocalGraphSection,
+	FindingsSection,
+	SampleSection,
+};
 export type { LocalGraphAsk };

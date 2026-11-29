@@ -1,9 +1,9 @@
 "use strict";
 
-// Turn a nested architecture query (`infer` blocks, invariant conditions, `when`
+// Turn a nested architecture query (`infer` blocks, rule conditions, `when`
 // blocks) into short, readable lines: `subscriptions.length > 0`,
 // `descendants[*].kind = ClassDeclaration`. ONE walk, shared by the Node-side
-// summarizer (`data/invariants`) and the browser describer
+// summarizer (`data/rules`) and the browser describer
 // (`src/utils/describe`), which used to carry the same algorithm twice and
 // could drift.
 //
@@ -13,14 +13,15 @@
 //   setValue  the text an `is set` operator prints; `undefined` keeps the value
 //             the query carries (the browser reader), `""` blanks it (Node side)
 
-import { CONTAINERS, QUANTIFIERS, SCALAR_OPS } from "../../../entities/operators";
-import { isObj, isList, type FieldValue } from "../../../utils/field";
-import { dispatchOn } from "../../../utils/dispatch";
+import { CONTAINERS, QUANTIFIERS, SCALAR_OPS } from "@md-code/follow-architecture/entities/operators";
+import { isObj, isList, type FieldValue } from "@md-code/follow-architecture/utils/field";
+import { dispatchOn } from "@md-code/follow-architecture/utils/dispatch";
 
 // One condition line: a path, an operator, and the value it demands.
 type Condition = { path: string; op: string; value: string };
 
-const fmt = (v: FieldValue): string => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v));
+const fmt = (v: FieldValue): string =>
+	typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v);
 
 // The presentation options: which keys are prose, and what `is set` prints.
 type DescribeOptions = { ignore?: readonly string[]; setValue?: string };

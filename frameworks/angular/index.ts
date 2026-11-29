@@ -8,21 +8,22 @@
 // written against `framework.*` is predictable, while the decorator/markup reading
 // comes next.
 
-import type { Candidate } from "../../entities/facts";
-import type { FacetContext } from "../facet";
+import type { Candidate } from "@md-code/follow-architecture/entities/facts";
+import { attach, type FacetContext } from "@md-code/follow-architecture/frameworks/facet";
 
 const id = "angular";
 
 const enrich = (candidates: Candidate[]): Candidate[] => {
 	for (const candidate of candidates) {
-		candidate.framework = { id, component: false, props: [], forwarded: [] };
+		attach(candidate, { id, component: false, props: [], forwarded: [] });
 	}
 
 	return candidates;
 };
 
 // A template writes the class list into `class`, like HTML does.
-const applies = ({ rel, text }: FacetContext): boolean => /\.component\.ts$/i.test(String(rel ?? "")) || /@Component\s*\(/.test(String(text ?? ""));
+const applies = ({ rel, text }: FacetContext): boolean =>
+	/\.component\.ts$/i.test(String(rel ?? "")) || /@Component\s*\(/.test(String(text ?? ""));
 const classAttributes = ["class"];
 
 export { id, applies, classAttributes, enrich };

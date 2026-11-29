@@ -1,17 +1,17 @@
 "use strict";
 
-import * as configError from "../report/configErrors";
+import * as configError from "@md-code/follow-architecture/report/configErrors";
 
 // The closed vocabulary of file→file relations: one producer per relation,
-// turning raw AST facts into `{ path, line, piece, role, what }` edges.
-// Whether an edge is allowed is the owning role's business (nodes/finally).
+// turning raw AST facts into `{ path, line, piece, entity, what }` edges.
+// Whether an edge is allowed is the owning entity's business (nodes/finally).
 //
 // The list is a CONTRACT: ast/ produces the facts, this file turns them into
-// edges, code-roles/roles validates `of:`, nodes/finally enforces.
+// edges, code-entities/entities validates `of:`, nodes/finally enforces.
 // A `call` also carries `with` — the arguments whose type a repo file declares.
 
 import type { Arch, ActionDef, QueryFilter } from "./architecture";
-import type { AssignmentFact, CallFact, Candidate, ExportFact, FileFacts } from "./facts";
+import type { AssignmentFact, CallFact, Candidate, ExportFact, FileFacts, ImportFact } from "./facts";
 
 // THE VOCABULARY, as an enum: one name per relation, one spelling everywhere.
 const RELATION = Object.freeze({
@@ -47,38 +47,42 @@ type Edge = {
 	external: boolean;
 	fact: QueryFilter;
 	what: string;
-	role: string | null;
+	entity: string | null;
 	action?: string | null;
 };
-type EdgeInput = Omit<Edge, "role">;
+type EdgeInput = Omit<Edge, "entity">;
 type EdgeProducer = (facts: Facts) => Edge[];
 
-// The role of the piece of code a fact belongs to, by the piece's name.
-const roleOfPiece = (facts: Facts, piece: string | null): string | null => (piece ? ((facts.candidates ?? []).find((c) => c.name === piece && c.role)?.role ?? null) : null);
+// The entity of the piece of code a fact belongs to, by the piece's name.
+const entityOfPiece = (facts: Facts, piece: string | null): string | null =>
+	piece ? ((facts.candidates ?? []).find((c) => c.name === piece && c.entity)?.entity ?? null) : null;
 
 // Is a module path a FILE of this repo?
-const isRepoModule = (facts: Facts, module: string | null | undefined): boolean => Boolean(module) && (facts.repoFiles ?? []).includes(module ?? "");
+const isRepoModule = (facts: Facts, module: string | null | undefined): boolean =>
+	Boolean(module) && (facts.repoFiles ?? []).includes(module ?? "");
 
 // The line a candidate starts on.
 const lineOf = (c: Candidate): number => c.lines?.[0] ?? 1;
 
 // The shape EVERY edge has: the target, the piece it belongs to and whether the
 // target is a library, plus the structured `fact` and its sentence.
-const edgeOf = (facts: Facts, edge: EdgeInput): Edge => ({ ...edge, role: roleOfPiece(facts, edge.piece) });
+const edgeOf = (facts: Facts, edge: EdgeInput): Edge => ({ ...edge, entity: entityOfPiece(facts, edge.piece) });
 
 const callsOf = (facts: Facts): Edge[] =>
 	(facts.candidates ?? []).flatMap((c) =>
 		(c.calls ?? [])
 			.filter((call) => call.module && !call.receiverOnly)
-			.map((call): EdgeInput => ({
-				path: call.module,
-				line: lineOf(c),
-				action: call.action,
-				piece: c.name ?? null,
-				external: !isRepoModule(facts, call.module),
-				fact: { kind: "call", action: call.action ?? null, module: call.module, with: call.arguments ?? [] },
-				what: `calls \`${call.action}\` of \`${call.module}\``,
-			}))
+			.map(
+				(call): EdgeInput => ({
+					path: call.module,
+					line: lineOf(c),
+					action: call.action,
+					piece: c.name ?? null,
+					external: !isRepoModule(facts, call.module),
+					fact: { kind: "call", action: call.action ?? null, module: call.module, with: call.arguments ?? [] },
+					what: `calls \`${call.action}\` of \`${call.module}\``,
+				}),
+			)
 			.map((edge) => edgeOf(facts, edge)),
 	);
 
@@ -97,7 +101,13 @@ const readsOf = (facts: Facts): Edge[] =>
 // EVERY write, split by the RELATION it forms — the split itself lives on the
 // fact (`assignments[].relation`).
 // How a write reads: mutate vs. own-value, on `this` vs. another module.
-type WriteInfo = { target: string; module: string | null | undefined; method: string | null | undefined; onThis: boolean; mutate: boolean };
+type WriteInfo = {
+	target: string;
+	module: string | null | undefined;
+	method: string | null | undefined;
+	onThis: boolean;
+	mutate: boolean;
+};
 const writeWhat = ({ target, module, method, onThis, mutate }: WriteInfo): string => {
 	if (!mutate) return `writes into \`${target}\`${method ? ` through \`${method}()\`` : ""}`;
 	return onThis ? `changes \`${target}\` of its own file` : `changes \`${target}\` of \`${module}\``;
@@ -105,10 +115,11 @@ const writeWhat = ({ target, module, method, onThis, mutate }: WriteInfo): strin
 
 const writePath = (facts: Facts, a: AssignmentFact, mutate: boolean): string | null => {
 	if (!mutate) return facts.location.path;
-	return a.onThis ? facts.location.path : a.module ?? null;
+	return a.onThis ? facts.location.path : (a.module ?? null);
 };
 
-const writeExternal = (facts: Facts, a: AssignmentFact, mutate: boolean): boolean => (mutate && !a.onThis ? !isRepoModule(facts, a.module) : false);
+const writeExternal = (facts: Facts, a: AssignmentFact, mutate: boolean): boolean =>
+	mutate && !a.onThis ? !isRepoModule(facts, a.module) : false;
 
 const assignmentEdge = (facts: Facts, c: Candidate, a: AssignmentFact, mutate: boolean): Edge =>
 	edgeOf(facts, {
@@ -117,7 +128,13 @@ const assignmentEdge = (facts: Facts, c: Candidate, a: AssignmentFact, mutate: b
 		piece: c.name ?? null,
 		external: writeExternal(facts, a, mutate),
 		// THE FACT — what the code did, as data.
-		fact: { kind: mutate ? RELATION.MUTATE : RELATION.ASSIGN, target: a.target ?? null, module: a.module ?? null, method: a.method ?? null, onThis: Boolean(a.onThis) },
+		fact: {
+			kind: mutate ? RELATION.MUTATE : RELATION.ASSIGN,
+			target: a.target ?? null,
+			module: a.module ?? null,
+			method: a.method ?? null,
+			onThis: Boolean(a.onThis),
+		},
 		what: writeWhat({ target: a.target, module: a.module, method: a.method, onThis: Boolean(a.onThis), mutate }),
 	});
 
@@ -146,12 +163,60 @@ const exportPiece = (facts: Facts, exp: ExportFact, names: string[]): string | n
 	return (facts.candidates ?? []).some((c) => c.name === names[0]) ? names[0] : null;
 };
 
-const exportFromEdges = (facts: Facts): Edge[] =>
-	(facts.exports ?? []).map((exp) => {
-		const names = exp.named ?? [];
-		const fact = { kind: "export", form: exp.form ?? "named", names, name: exp.name ?? null, source: exp.source ?? null, resolved: exp.from ?? null, reExport: Boolean(exp.from) };
+// The file each re-exported name is declared in (a barrel re-exported by a
+// facade hides the same declaring file as the import it stands for).
+const exportGroups = (exp: ExportFact, names: string[]): Map<string, string[]> => {
+	const groups = new Map<string, string[]>();
+	if (!exp.from) return groups;
+	names.forEach((name, at) => {
+		const file = exp.declaring?.[at] ?? null;
+		if (!file || file === exp.from) return;
+		const group = groups.get(file) ?? [];
+		group.push(name);
+		groups.set(file, group);
+	});
 
-		return edgeOf(facts, { path: exp.from ?? facts.location.path, line: exp.line ?? 1, piece: exportPiece(facts, exp, names), external: exp.from ? !isRepoModule(facts, exp.from) : false, fact, what: exportWhat(exp, names) });
+	return groups;
+};
+
+const exportFromEdges = (facts: Facts): Edge[] =>
+	(facts.exports ?? []).flatMap((exp) => {
+		const names = exp.named ?? [];
+		const groups = exportGroups(exp, names);
+		const stayed = names.filter((_, at) => {
+			const file = exp.declaring?.[at] ?? null;
+
+			return !file || file === exp.from;
+		});
+		const fact = (resolved: string | null) => ({
+			kind: "export",
+			form: exp.form ?? "named",
+			names: stayed,
+			name: exp.name ?? null,
+			source: exp.source ?? null,
+			resolved,
+			reExport: Boolean(exp.from),
+		});
+		const moduleEdge = edgeOf(facts, {
+			path: exp.from ?? facts.location.path,
+			line: exp.line ?? 1,
+			piece: exportPiece(facts, exp, names),
+			external: exp.from ? !isRepoModule(facts, exp.from) : false,
+			fact: fact(exp.from ?? null),
+			what: exportWhat(exp, exp.from && groups.size ? stayed : names),
+		});
+		const declaredEdges = [...groups].map(([file, grouped]) =>
+			edgeOf(facts, {
+				path: file,
+				line: exp.line ?? 1,
+				piece: null,
+				external: !isRepoModule(facts, file),
+				fact: { ...fact(file), names: grouped, resolved: file },
+				what: `re-exports \`${grouped.join("`, `")}\` of \`${file}\``,
+			}),
+		);
+
+		return [...(groups.size && !stayed.length ? [] : [moduleEdge]), ...declaredEdges];
 	});
 
 const declaredExportEdges = (facts: Facts): Edge[] =>
@@ -163,7 +228,14 @@ const declaredExportEdges = (facts: Facts): Edge[] =>
 				line: lineOf(c),
 				piece: c.name ?? null,
 				external: false,
-				fact: { kind: "export", form: "declared", names: c.name ? [c.name] : [], name: c.name ?? null, source: null, reExport: false },
+				fact: {
+					kind: "export",
+					form: "declared",
+					names: c.name ? [c.name] : [],
+					name: c.name ?? null,
+					source: null,
+					reExport: false,
+				},
 				what: "is exported",
 			}),
 		);
@@ -189,35 +261,89 @@ const declareEdge = (facts: Facts, c: Candidate): Edge => {
 	});
 };
 
+// A named import asks the module to PASS A NAME ON; the law names the file that
+// declares it. Grouping the names by declaring file keeps one edge per target,
+// and a name the chain could not follow stays on the module file.
+const declaredGroups = (imp: ImportFact): Map<string, string[]> => {
+	const groups = new Map<string, string[]>();
+	const module = imp.resolved ?? "";
+
+	(imp.named ?? []).forEach((name, at) => {
+		const file = imp.declaring?.[at] ?? null;
+		if (!file || file === module) return;
+		const names = groups.get(file) ?? [];
+		names.push(imp.imported?.[at] ?? name);
+		groups.set(file, names);
+	});
+
+	return groups;
+};
+
+// The imported TEXT of one target: the module form is unchanged, a declaring
+// file is named with the symbols the file asked it for.
+const importWhat = (imp: ImportFact, file: string | null, names: string[] | null): string => {
+	if (!names?.length || !file) return imp.form === "statement" ? `imports \`${imp.resolved}\`` : `requires \`${imp.source}\``;
+
+	return `imports \`${names.join("`, `")}\` of \`${file}\``;
+};
+
+// Everything a named import touches: the module it wrote (for the names that
+// stayed) plus the file each group of names is declared in.
+const importEdges = (
+	facts: Facts,
+	imp: ImportFact,
+	kind: string,
+): Edge[] => {
+	const groups = declaredGroups(imp);
+	const base = { line: imp.line ?? 1, piece: imp.piece ?? null };
+	// The plain edge keeps the fact it always had: a target and no symbols.
+	const factOf = (file: string | null, names: string[] | null) => {
+		const base =
+			kind === RELATION.IMPORT
+				? { kind, form: imp.form ?? null, source: imp.source ?? null, resolved: file }
+				: { kind, source: imp.source ?? null, resolved: file };
+
+		return names?.length ? { ...base, names } : base;
+	};
+	const edges: Edge[] = [];
+	const stayed = (imp.named ?? []).filter((_, at) => !groups.size || !(imp.declaring?.[at] && imp.declaring[at] !== imp.resolved));
+	if (stayed.length || !groups.size) {
+		edges.push(
+			edgeOf(facts, {
+				path: imp.resolved ?? null,
+				...base,
+				external: !isRepoModule(facts, imp.resolved),
+				fact: factOf(imp.resolved ?? null, groups.size ? stayed : null),
+				what: importWhat(imp, null, null),
+			}),
+		);
+	}
+	for (const [file, names] of groups) {
+		edges.push(
+			edgeOf(facts, {
+				path: file,
+				...base,
+				external: !isRepoModule(facts, file),
+				fact: factOf(file, names),
+				what: importWhat(imp, file, names),
+			}),
+		);
+	}
+
+	return edges;
+};
+
 const EDGE_FACTS: Record<string, EdgeProducer> = {
 	// `import … from "x"` — a resolved static import.
 	[RELATION.IMPORT]: (facts) =>
 		(facts.imports ?? [])
 			.filter((imp) => imp.resolved && !imp.typeOnly)
-			.map((imp) =>
-				edgeOf(facts, {
-					path: imp.resolved ?? null,
-					line: imp.line ?? 1,
-					piece: imp.piece ?? null,
-					external: !isRepoModule(facts, imp.resolved),
-					fact: { kind: "import", form: imp.form ?? null, source: imp.source ?? null, resolved: imp.resolved ?? null },
-					what: imp.form === "statement" ? `imports \`${imp.resolved}\`` : `requires \`${imp.source}\``,
-				}),
-			),
+			.flatMap((imp) => importEdges(facts, imp, RELATION.IMPORT)),
 	// `import type … from "x"` — a TYPE dependency.
 	[RELATION.TYPE_IMPORT]: (facts) =>
 		(facts.imports ?? [])
 			.filter((imp) => imp.resolved && imp.typeOnly)
-			.map((imp) =>
-				edgeOf(facts, {
-					path: imp.resolved ?? null,
-					line: imp.line ?? 1,
-					piece: imp.piece ?? null,
-					external: !isRepoModule(facts, imp.resolved),
-					fact: { kind: "typeImport", source: imp.source ?? null, resolved: imp.resolved ?? null },
-					what: `names a type of \`${imp.resolved}\``,
-				}),
-			),
+			.flatMap((imp) => importEdges(facts, imp, RELATION.TYPE_IMPORT)),
 	// EVERY way code leaves the module, whatever the spelling.
 	[RELATION.EXPORT]: (facts) => [...exportFromEdges(facts), ...declaredExportEdges(facts)],
 	// EVERY declaration: `const`/`let`/`var`, `function`, `class`, and a
@@ -233,11 +359,11 @@ const EDGE_FACTS: Record<string, EdgeProducer> = {
 	[RELATION.READ]: readsOf,
 };
 
-// Which roles declare an ACTION for each relation: `Map<factKind, Map<roleSlug,
+// Which entities declare an ACTION for each relation: `Map<factKind, Map<entitySlug,
 // action>>`.
 const declaredActions = (arch: Arch): Map<string, Map<string, ActionDef>> => {
 	const byFact = new Map<string, Map<string, ActionDef>>();
-	for (const [slug, def] of Object.entries(arch.codeRoles ?? {})) {
+	for (const [slug, def] of Object.entries(arch.entities ?? {})) {
 		for (const [key, action] of Object.entries(def.actions ?? {})) {
 			const factKind = action.of ?? key;
 			if (!byFact.has(factKind)) byFact.set(factKind, new Map());
@@ -247,7 +373,7 @@ const declaredActions = (arch: Arch): Map<string, Map<string, ActionDef>> => {
 	return byFact;
 };
 
-// A role may only say `of: <kind>` for a relation the engine can see, and every
+// An entity may only say `of: <kind>` for a relation the engine can see, and every
 // declared kind must have a producer. Checked at load, so a typo fails loudly.
 for (const kind of FACT_KINDS) {
 	if (!EDGE_FACTS[kind]) throw configError.relationWithoutProducer({ relation: kind });

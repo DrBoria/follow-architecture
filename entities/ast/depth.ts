@@ -4,7 +4,7 @@
 //
 // A piece that calls an imported function which calls another which calls
 // another is not readable at the call site: nobody can see where the state is
-// finally changed, and no role rule can point at the place that changed it.
+// finally changed, and no entity rule can point at the place that changed it.
 // The chain is what this fact measures — `toggleLineAction → applyDecorations →
 // applyActiveEditorDecorations → …` is a depth of 5, and a rule may refuse it.
 //
@@ -18,12 +18,12 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import { loadSourceFile, importNameModules, collectCandidates } from "./index";
-import { enrich as attachFrameworkFacts } from "../../frameworks";
-import { notice } from "../../report/notices";
-import { readOrFallback } from "../../utils/try-read";
-import { reasonOf } from "../../utils/reason";
-import type { Candidate, CallFact, Link } from "../facts";
-import type { ScanContext } from "../context";
+import { enrich as attachFrameworkFacts } from "@md-code/follow-architecture/frameworks/index";
+import { notice } from "@md-code/follow-architecture/report/notices";
+import { readOrFallback } from "@md-code/follow-architecture/utils/try-read";
+import { reasonOf } from "@md-code/follow-architecture/utils/reason";
+import type { Candidate, CallFact, Link } from "@md-code/follow-architecture/entities/facts";
+import type { ScanContext } from "@md-code/follow-architecture/entities/context";
 
 // One measured chain: how deep it goes and the names on the way, outermost
 // first. The walk reads and writes this one shape.
@@ -33,6 +33,12 @@ type Chain = { depth: number; chain: string[] };
 // file's parsed candidates. DERIVED from the walk's own maps so the cache and
 // the walk can never disagree about what they hold.
 type DepthCache = { memo: Map<string, Chain>; files: Map<string, Candidate[]> };
+
+// How many files' candidate lists the cache keeps. A chain is answered from the
+// file's TEXT and never changes inside a run, so a file that falls out of the
+// cache is read again — the bound trades a re-read for the memory a whole repo's
+// candidates would take, and the answers do not depend on it.
+const MAX_CACHED_FILES = 64;
 
 // The walk's shared state: the run's scan view plus the file being checked and
 // the run's cache. The stack of (file, name) pairs guards cycles.
@@ -46,7 +52,8 @@ type WalkAt = { rel: string; name: string; local: ReadonlySet<string> };
 // module is a repo file); a local name is walked in this file. A link back to
 // the piece itself is not a step.
 const follow = (link: Link, at: WalkAt, ctx: DepthWalk, stack: Set<string>): Chain | null => {
-	if (link.module) return (ctx.repoFiles ?? []).includes(link.module) ? depthOf(link.module, link.name, ctx, stack) : null;
+	if (link.module)
+		return (ctx.repoFiles ?? []).includes(link.module) ? depthOf(link.module, link.name, ctx, stack) : null;
 	if (at.local.has(link.name) && link.name !== at.name) return depthOf(at.rel, link.name, ctx, stack);
 
 	return null;
@@ -57,7 +64,12 @@ const follow = (link: Link, at: WalkAt, ctx: DepthWalk, stack: Set<string>): Cha
 // (`f()`) and a member call (`new B().n()`, `this.step()`) are both ways one
 // piece hands work to another.
 const nextOf = (call: CallFact, at: WalkAt, ctx: DepthWalk, stack: Set<string>): Chain | null =>
-	follow({ name: call.target?.path ? (call.target.name ?? "") : (call.action ?? ""), module: call.target?.path ?? null }, at, ctx, stack);
+	follow(
+		{ name: call.target?.path ? (call.target.name ?? "") : (call.action ?? ""), module: call.target?.path ?? null },
+		at,
+		ctx,
+		stack,
+	);
 
 // The longest chain among everything a piece hands work to: the calls it makes
 // and the components it renders. A framework that reads markup supplies its
@@ -112,15 +124,16 @@ const candidatesIn = (rel: string, ctx: DepthWalk): Candidate[] => {
 		const text = fs.readFileSync(abs, "utf8");
 		const sf = loadSourceFile(ctx.project, abs, text);
 		const importMap = importNameModules(sf, ctx.repoRoot, ctx.aliases ?? {}, ctx.repoFiles);
-		const candidates = collectCandidates(sf, importMap, rel, ctx.repoRoot);
+		const candidates = collectCandidates(sf, importMap, rel, ctx.repoRoot, { usage: false });
 		// The facets read the same file the walk does, so a rendered component is a
-		// link here exactly as it is in the invariants. The import map is handed over
+		// link here exactly as it is in the rules. The import map is handed over
 		// so a tag imported from another module names that module.
 		attachFrameworkFacts(candidates, { rel, sf, text, repoRoot: ctx.repoRoot, importMap });
 
 		return candidates;
 	};
 	const out = readOrFallback(rel, read, [], (e) => notice(`the import chain of ${rel} could not be read`, reasonOf(e)));
+	if (ctx.cache && ctx.cache.files.size >= MAX_CACHED_FILES) ctx.cache.files.clear();
 	ctx.cache?.files.set(rel, out);
 
 	return out;

@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 import { createTsProject, loadSourceFile } from "../../entities/ast";
 import * as css from "../../css";
-import { classifyValue } from "../../css/core/values";
-import { classFacts } from "../../css/tailwind/tailwind";
+import { classifyValue } from "../../css/value/values";
+import { classFacts } from "../../css/syntax/tailwind/tailwind";
 import { SyntaxKind } from "ts-morph";
 
 // CSS is a FACT source, not a rule. These tests pin what is READ — declarations,
@@ -47,13 +47,27 @@ describe("css — a styled-components block", () => {
 
 	it("reads every declaration in document order, nested rules included", () => {
 		expect(facts.tag).toBe("styled.button");
-		expect(facts.declarations.map((decl) => decl.prop)).toEqual(["display", "height", "padding", "color", "border", "background", "width", "opacity", "opacity"]);
+		expect(facts.declarations.map((decl) => decl.prop)).toEqual([
+			"display",
+			"height",
+			"padding",
+			"color",
+			"border",
+			"background",
+			"width",
+			"opacity",
+			"opacity",
+		]);
 	});
 
 	it("a typed value is reported by its parser type, not by a word of ours", () => {
-		expect(facts.declarations.find((decl) => decl.prop === "padding").literals).toEqual([{ kind: "dimension", text: "16px", unit: "px", line: 4 }]);
+		expect(facts.declarations.find((decl) => decl.prop === "padding").literals).toEqual([
+			{ kind: "dimension", text: "16px", unit: "px", line: 4 },
+		]);
 		// `border: 1px solid #fff` — a dimension AND a hash, both read from the grammar
-		expect(facts.declarations.find((decl) => decl.prop === "border").literals.map((literal) => [literal.kind, literal.text])).toEqual([
+		expect(
+			facts.declarations.find((decl) => decl.prop === "border").literals.map((literal) => [literal.kind, literal.text]),
+		).toEqual([
 			["dimension", "1px"],
 			["hash", "#fff"],
 		]);
@@ -141,19 +155,19 @@ export const Words = prose\`
 
 	it("a CSS template is read whatever its tag is called", () => {
 		const [global, motion] = candidatesOf();
-		expect(global.css.templates).toHaveLength(1);
-		expect(global.css.templates[0].tag).toBe("createGlobalStyle");
-		expect(global.css.templates[0].declarations.map((decl) => decl.prop)).toEqual(["color"]);
-		expect(motion.css.templates).toHaveLength(1);
-		expect(motion.css.templates[0].tag).toBe("keyframes");
-		expect(motion.css.templates[0].declarations.map((decl) => decl.prop)).toEqual(["opacity", "opacity"]);
+		expect(global.framework.css.templates).toHaveLength(1);
+		expect(global.framework.css.templates[0].tag).toBe("createGlobalStyle");
+		expect(global.framework.css.templates[0].declarations.map((decl) => decl.prop)).toEqual(["color"]);
+		expect(motion.framework.css.templates).toHaveLength(1);
+		expect(motion.framework.css.templates[0].tag).toBe("keyframes");
+		expect(motion.framework.css.templates[0].declarations.map((decl) => decl.prop)).toEqual(["opacity", "opacity"]);
 	});
 
 	it("a template in another language is not CSS, whatever its tag is called", () => {
 		const [, , query, data, words] = candidatesOf();
-		expect(query.css).toBeUndefined();
-		expect(data.css).toBeUndefined();
-		expect(words.css).toBeUndefined();
+		expect(query.framework).toBeUndefined();
+		expect(data.framework).toBeUndefined();
+		expect(words.framework).toBeUndefined();
 	});
 });
 
@@ -235,7 +249,8 @@ describe("css — a real stylesheet", () => {
 describe("css — the same value written for Tailwind", () => {
 	// A class list is a declaration list in a string. What each class SETS comes from
 	// Tailwind's own generator, so this asserts Tailwind's answer, not our table.
-	const CLASSES = "grid grid-cols-3 gap-x-4 gap-y-2 place-content-between truncate aspect-video inset-x-0 ring-2 ring-offset-2 backdrop-blur-sm space-y-4 text-ellipsis";
+	const CLASSES =
+		"grid grid-cols-3 gap-x-4 gap-y-2 place-content-between truncate aspect-video inset-x-0 ring-2 ring-offset-2 backdrop-blur-sm space-y-4 text-ellipsis";
 
 	it("every class is resolved by Tailwind, and the properties are Tailwind's", () => {
 		const facts = classFacts(CLASSES);
@@ -245,7 +260,23 @@ describe("css — the same value written for Tailwind", () => {
 		const properties = new Set(facts.flatMap((entry) => entry.properties));
 		// Tailwind's own answers: `inset-x-0` is `left` + `right`, `space-y-4` is
 		// margins plus its reverse variable, `ring-2` is a box-shadow pair.
-		for (const property of ["display", "grid-template-columns", "column-gap", "row-gap", "place-content", "text-overflow", "overflow", "aspect-ratio", "left", "right", "box-shadow", "backdrop-filter", "margin-top", "margin-bottom", "--tw-space-y-reverse"]) {
+		for (const property of [
+			"display",
+			"grid-template-columns",
+			"column-gap",
+			"row-gap",
+			"place-content",
+			"text-overflow",
+			"overflow",
+			"aspect-ratio",
+			"left",
+			"right",
+			"box-shadow",
+			"backdrop-filter",
+			"margin-top",
+			"margin-bottom",
+			"--tw-space-y-reverse",
+		]) {
 			expect(properties.has(property), property).toBe(true);
 		}
 	});

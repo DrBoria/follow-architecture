@@ -18,27 +18,29 @@
 import { make } from "./vocabulary/places";
 import * as ids from "./vocabulary/ids";
 import { decide, resolveWeights, resolveThresholds, DEFAULT_WEIGHTS, DEFAULT_THRESHOLDS } from "./destinations";
-import { normalizeRepairs, type StatedRepair } from "../../entities/repair";
-import type { DecisionCtx } from "../../entities/decision-ctx";
-import type { Arch } from "../../entities/architecture";
-import type { Story, Described } from "../../entities/story";
+import { normalizeRepairs, type StatedRepair } from "@md-code/follow-architecture/entities/repair";
+import type { DecisionCtx } from "@md-code/follow-architecture/entities/overview/decision";
+import type { Arch } from "@md-code/follow-architecture/entities/architecture";
+import type { Story, Described } from "@md-code/follow-architecture/entities/story";
 import type { FindingType } from "./finding-type";
 
 import * as wrongAction from "./types/wrongAction";
 import * as wrongPlacement from "./types/wrongPlacement";
-import * as unknownRole from "./types/unknownRole";
+import * as unknownEntity from "./types/unknownEntity";
 import * as fileContents from "./types/fileContents";
 
 // Order is the decision: the first type that claims the finding wins, and
 // fileContents claims everything, so it stays last.
-const TYPES: FindingType[] = [wrongAction, wrongPlacement, unknownRole, fileContents];
+const TYPES: FindingType[] = [wrongAction, wrongPlacement, unknownEntity, fileContents];
 
 // One shape for every option, whatever produced it: an old string-returning type
 // cannot reintroduce a second format. The walk lives in `entities/repair`.
-const normalize = (list: readonly (string | StatedRepair | null | undefined)[] | null | undefined): ReturnType<typeof normalizeRepairs> => normalizeRepairs(list);
+const normalize = (
+	list: readonly (string | StatedRepair | null | undefined)[] | null | undefined,
+): ReturnType<typeof normalizeRepairs> => normalizeRepairs(list);
 
 /**
- * ctx = { finding, file, key, violation, ownerNode, plan, nodes, arch, invariant }
+ * ctx = { finding, file, key, violation, ownerNode, plan, nodes, arch, rule }
  *
  * → { type, label, story, message, options }
  *

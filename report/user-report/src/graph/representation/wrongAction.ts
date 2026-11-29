@@ -3,12 +3,12 @@
 // The arrows are the OPTIONS — the same array the text prints. One repair with
 // three destinations is three arrows here and three lines there, because both
 // read the options and neither recomputes anything.
-import { ids } from "../ids";
-import { nameOf } from "../naming";
-import { nounOf, baseVerbOf } from "../words";
+import { ids } from "@md-code/follow-architecture/report/user-report/src/graph/ids";
+import { nameOf } from "@md-code/follow-architecture/report/user-report/src/graph/naming";
+import { nounOf, baseVerbOf } from "@md-code/follow-architecture/report/user-report/src/graph/words";
 import { brokenEdges } from "./placement";
 import type { Representation, Scene, ProblemEdge, Mark } from "./contract";
-import type { WrongActionStory } from "../../../../../entities/story";
+import type { WrongActionStory } from "@md-code/follow-architecture/entities/story";
 
 const isWrongAction = (story: Scene["story"]): story is WrongActionStory =>
 	story.type === ids.WRONG_ACTION && Boolean(story.from) && Boolean(story.to?.length);
@@ -30,9 +30,9 @@ const build = ({ story, options }: Scene): { edges: ProblemEdge[]; marks: Record
 
 const headOf = (story: WrongActionStory, nodes: Scene["nodes"]): string => {
 	const touched = story.target?.paths?.[0];
-	const role = story.target?.node ? ` (\`${story.target.node}\` code)` : "";
+	const entity = story.target?.node ? ` (\`${story.target.node}\` code)` : "";
 	const from = `\`${nameOf(nodes, story.from)}\``;
-	if (touched) return `✕ ${from} may not ${baseVerbOf(story.kind)} \`${touched}\`${role}.`;
+	if (touched) return `✕ ${from} may not ${baseVerbOf(story.kind)} \`${touched}\`${entity}.`;
 	return `✕ ${from} may not ${baseVerbOf(story.kind)} into \`${nameOf(nodes, story.to[0])}\`.`;
 };
 

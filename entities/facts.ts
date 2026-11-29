@@ -1,7 +1,7 @@
 "use strict";
 
 // THE SHAPE OF THE FACTS. Every producer in `entities/ast` writes one of these
-// shapes; every consumer (queries, location, nodes, invariants, report) reads
+// shapes; every consumer (queries, location, nodes, rules, report) reads
 // them through it. They are plain data — object type aliases, so a fact is
 // assignable to the `FieldValue` model the filter engine walks, and no consumer
 // ever meets an untyped value.
@@ -9,8 +9,8 @@
 // Nullability is not repeated on optionals: the renderer reads a missing field
 // and an absent one the same way, so the shapes stay data-first.
 
-import type { FieldValue } from "../utils/field";
-import type { ClassFact } from "../css/tailwind/tailwind";
+import type { FieldValue } from "@md-code/follow-architecture/utils/field";
+import type { ClassFact } from "@md-code/follow-architecture/css/syntax/tailwind/tailwind";
 
 // What every facet of "what is this node" answers: `{ is, name, line }`.
 // The `name`/`line` pair is shared by every located facet.
@@ -46,11 +46,16 @@ type AnyMember = Omit<Partial<MemberFact>, "members"> & {
 // object literal, `nested` for a function/loop inside another).
 type DescendantFact = Descriptor & {
 	depth: number;
-	snippet: string;
 	type?: string | null;
 	members?: MemberFact[];
 	nested?: boolean;
 };
+
+// An object literal a file offers, as the record keeps it: the entity slug its
+// declaration classifies as, the declaration's name and the literal's position.
+// The node itself is never kept — `objectsFor` materialises it from the position
+// when a rule resolves CSS against it.
+type RecordObject = { entity: string; name: string; start: number };
 
 // What a declaration is initialised with.
 type Initializer = Pick<MemberFact, "is" | "members"> & {
@@ -97,8 +102,8 @@ type CallFact = {
 	receiverOnly: boolean;
 	bare: boolean;
 	arguments: ArgumentFact[];
-	// Attached by the connector: the role of the function the call targets.
-	targetRole?: string | null;
+	// Attached by the connector: the entity of the function the call targets.
+	targetEntity?: string | null;
 };
 
 // A value a function yields.
@@ -139,12 +144,19 @@ type LocationFact = { path: string | null; piece: string | null; nested?: boolea
 type ConstructorParam = { name: string; type: string | null; decorators: DecoratorFact[] };
 
 // ── facet namespaces ─────────────────────────────────────────────────────────
-// A facet attaches its own namespace to the candidates it understands; the core
-// stays framework- and syntax-free. These are the STRUCTURAL shapes of those
-// namespaces — plain data, so a candidate stays assignable to the `FieldValue`
-// model the filter engine walks. The rich fact shapes live with their producers
-// (`css/document`, `css/tailwind`, `frameworks/*`); a namespace carries them as
-// lists of records, and a rule reads the fields it names.
+// A facet attaches its facts to the candidates it understands; the core stays
+// framework- and syntax-free. These are the STRUCTURAL shapes of those facts —
+// plain data, so a candidate stays assignable to the `FieldValue` model the
+// filter engine walks. The rich fact shapes live with their producers
+// (`css/syntax/styled/document`, `css/syntax/tailwind`, `frameworks/*`); a
+// namespace carries them as lists of records, and a rule reads the fields it names.
+//
+// There is ONE namespace for every reader that is not the TypeScript AST —
+// `framework` — and each reader owns a branch of it: a framework module
+// (`frameworks/*`) writes the component and test readings, the style facet
+// (`css/*`) writes `framework.css` and `framework.tailwind`. A rule therefore
+// says `framework.css.templates` whatever read it, and a candidate never grows a
+// second facade beside this one.
 
 // One CSS template's facts, as the candidate carries them: the document fact set
 // plus the tag, the line, and the doc above it.
@@ -162,16 +174,38 @@ type CssTemplateFact = {
 };
 
 // One class token's facts, as the candidate carries them: the class-syntax
-// provider's OWN reading (whatever it answers — a Tailwind utility today, any
-// registered provider tomorrow) plus the attribute line it was written on.
+// reader's OWN reading (whatever it reports — a Tailwind utility today, any
+// registered syntax tomorrow) plus the attribute line it was written on.
 // DERIVED from the one producer, so the fact shape can never drift from what
 // the facet actually attaches. The open record keeps it plain data for the
 // filter engine.
 type CssClassFact = ClassFact & { line?: number | null; readonly [key: string]: FieldValue };
 
-// The `css` namespace: templates read from tagged templates, classes read from
-// attributes. Both are optional — a plain `.ts` file carries neither.
-type CssFacts = { templates?: CssTemplateFact[]; classes?: CssClassFact[] };
+// `framework.css`: the templates read from the file's tagged templates. Optional —
+// a file with no style block carries none.
+type CssFacts = { templates?: CssTemplateFact[] };
+
+// `framework.tailwind`: the class lists read from a class attribute. Optional, and
+// separate from `css` because a class list is a different reading (utilities, not
+// declarations): a rule about dead styling asks about one, a rule about a second
+// styling system asks about the other.
+type TailwindFacts = { classes?: CssClassFact[] };
+
+// `framework.test`: a file written for a test runner. `runner` is the module the
+// test API was imported from (a TYPE-only import names no runtime, so a file that
+// only borrows a test type is not a test file); the numbers are what the file
+// CALLS — `it`/`test`, `expect`, the snapshot matchers, the mocks — and the hooks
+// are the ones it installs, by name. Every field is optional: a reader writes only
+// what it read.
+type TestFacts = {
+	runner?: string | null;
+	cases?: number;
+	asserts?: number;
+	hooks?: string[];
+	snapshots?: number;
+	mocks?: number;
+	readonly [key: string]: FieldValue;
+};
 
 // One JSX element a component renders, with the attributes and spreads it passes.
 type JsxElementFact = {
@@ -187,26 +221,31 @@ type JsxElementFact = {
 // walk follows either — so the type lives here once and `ast/depth` reuses it.
 type Link = { name: string; module: string | null };
 
-// The render-link alias kept for readers of the framework facts: the depth
-// walk's link, supplied by the facet that knows the framework.
-type RenderLink = Link;
-
-// The `framework` namespace: what a component renders and hands down. Every
-// framework attaches the same base; a framework that reads markup adds `jsx`
-// and the `links` the depth walk follows.
+// The `framework` namespace: the one home for every reading that is not the AST's.
+// A component reader writes what the piece renders and hands down (`id`,
+// `component`, `props`, `forwarded`, and `jsx`/`links` when it read markup); the
+// test reader writes `test`; the style facet writes `css` and `tailwind`. The
+// fields are optional because a reader writes only what it read — a candidate that
+// carries `framework.css` alone was never asked whether it is a component.
 type FrameworkFacts = {
-	id: string;
-	component: boolean;
-	props: string[];
-	forwarded: string[];
+	// Which reader's reading the candidate carries (`react`, `vue`, `angular`,
+	// `test`). Written by the component readers, and by the test reader only where
+	// no component reader spoke.
+	id?: string | null;
+	component?: boolean;
+	props?: string[];
+	forwarded?: string[];
 	jsx?: JsxElementFact[];
-	links?: RenderLink[];
+	links?: Link[];
 	// This piece is referenced by an event attribute (`onClick={close}`) — the
-	// framework's convention, not a name list. A role infers from it like any fact.
+	// framework's convention, not a name list. An entity infers from it like any fact.
 	handler?: boolean;
+	css?: CssFacts;
+	tailwind?: TailwindFacts;
+	test?: TestFacts;
 };
 
-// THE candidate: a piece of code a role classifies. Every field a producer may
+// THE candidate: a piece of code an entity classifies. Every field a producer may
 // give is listed; a candidate that lacks one simply omits it.
 type Candidate = {
 	name?: string | null;
@@ -220,6 +259,11 @@ type Candidate = {
 	parameters?: ParameterFact[];
 	exported?: boolean;
 	mutable?: boolean;
+	// Where the declaration starts in its file, and how wide it is: the pair finds
+	// the same node again on another project, which is how a record that carries no
+	// syntax still gets the checker's answer (`fillUsage`).
+	at?: number;
+	len?: number;
 	references?: ReferencesFact | null;
 	implementations?: number | null;
 	members?: AnyMember[];
@@ -229,10 +273,9 @@ type Candidate = {
 	constructorParams?: ConstructorParam[];
 	hasConstructor?: boolean;
 	text?: string;
-	role?: string | null;
+	entity?: string | null;
 	// Attached by the connector (classification) and the facets, not by the AST:
-	parentRole?: string | null;
-	css?: CssFacts;
+	parentEntity?: string | null;
 	framework?: FrameworkFacts;
 	file?: FileFacts;
 };
@@ -249,6 +292,13 @@ type ImportFact = {
 	source: string | null;
 	typeOnly?: boolean;
 	named?: string[];
+	// The names AS WRITTEN, parallel to `named`: `import { a as b }` binds `b`
+	// locally but asks the module for `a`, and a law that names a symbol (a theme,
+	// a provider) is about the symbol, not the local spelling.
+	imported?: string[];
+	// Where each of `named` is DECLARED, found by walking the re-export chain
+	// (`ast/export-chain`); `null` where the chain does not answer.
+	declaring?: (string | null)[];
 	line: number;
 	piece?: string | null;
 	resolved?: string | null;
@@ -259,7 +309,15 @@ type ImportFact = {
 // One way code leaves the module — an import's shared fields plus what only an
 // export names. `typeOnly` separates `export type … from` (erased at compile
 // time, binds nothing at runtime) from a value re-export of the same shape.
-type ExportFact = Pick<ImportFact, "form" | "source" | "line" | "piece" | "named" | "typeOnly"> & { from?: string | null; name?: string | null };
+type ExportFact = Pick<ImportFact, "form" | "source" | "line" | "piece" | "named" | "typeOnly"> & {
+	from?: string | null;
+	name?: string | null;
+	// The names BEFORE `as`, parallel to `named`: `export { default as codeEditor }`
+	// publishes `codeEditor` and asks its module for `default`.
+	original?: string[];
+	// Where each re-exported name is declared (see `ImportFact.declaring`).
+	declaring?: (string | null)[];
+};
 
 // One member of another module this file reads.
 type ReadFact = { module: string; what: string; line: number; piece: string | null };
@@ -273,7 +331,7 @@ type FileFacts = {
 	reads: ReadFact[];
 	kind: { own: Descriptor; descendants: DescendantFact[] };
 	candidates: Candidate[];
-	roles: string[];
+	entities: string[];
 };
 
 export type {
@@ -282,6 +340,7 @@ export type {
 	MemberFact,
 	AnyMember,
 	DescendantFact,
+	RecordObject,
 	Initializer,
 	Assertion,
 	DecoratorFact,
@@ -299,9 +358,10 @@ export type {
 	CssTemplateFact,
 	CssClassFact,
 	CssFacts,
+	TailwindFacts,
+	TestFacts,
 	JsxElementFact,
 	Link,
-	RenderLink,
 	FrameworkFacts,
 	Candidate,
 	Leaf,

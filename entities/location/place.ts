@@ -1,15 +1,15 @@
 "use strict";
 
 // ONE PATH, DESCRIBED AS A LIST OF ITS PARTS — the shared path vocabulary.
-// Everything that needs to cut a path apart (a place, a box, a role home) reads
+// Everything that needs to cut a path apart (a place, a box, an entity home) reads
 // it through these functions, so the engine never splits a path a second way.
 //
 // Nothing derivable from a list is stored twice: the folder is `segments.at(-2)`,
 // the depth is `segments.length`, the name is `segments.at(-1)`, the last
 // extension is `exts.at(-1)`; a copied field is a second truth that drifts.
 
-import type { Leaf, Place } from "../facts";
-import { partsOf } from "../../utils/split";
+import type { Leaf, Place } from "@md-code/follow-architecture/entities/facts";
+import { partsOf } from "@md-code/follow-architecture/utils/split";
 
 const wordsIn = (name: string | null | undefined): string[] =>
 	String(name ?? "")
@@ -43,7 +43,14 @@ const leafOf = (rel: string | null | undefined): Leaf => {
 	const name = segments[segments.length - 1] ?? "";
 	const fileName = nameOnly(name);
 	// `x.spec.ts` → [".spec", ".ts"]; `.env` is a name, not an extension.
-	const exts = fileName === name ? [] : name.slice(fileName.length).split(".").filter(Boolean).map((e) => `.${e}`);
+	const exts =
+		fileName === name
+			? []
+			: name
+					.slice(fileName.length)
+					.split(".")
+					.filter(Boolean)
+					.map((e) => `.${e}`);
 
 	return { path, segments, exts, fileName, words: wordsIn(fileName) };
 };
@@ -60,7 +67,8 @@ const placeOf = (rel: string | null | undefined, repoFiles: string[] | null | un
 // The placeholders a template still has (`{kebab-case}`), for a sentence that
 // tells the reader what to fill in.
 const placeholdersOf = (template: string | null | undefined): string =>
-	[...new Set(String(template ?? "").match(/\{[^}]+\}/g) ?? [])].map((p) => `\`${p}\``).join(", ") || "its placeholders";
+	[...new Set(String(template ?? "").match(/\{[^}]+\}/g) ?? [])].map((p) => `\`${p}\``).join(", ") ||
+	"its placeholders";
 
 // The folder of a path: a file contributes its parent, a folder is itself.
 const dirOf = (path: string | null | undefined): string => {

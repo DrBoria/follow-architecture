@@ -5,24 +5,29 @@ import * as path from "node:path";
 import { pipe, map, filter, flatMap } from "remeda";
 
 import { buildTree, matchers } from "./entities/tree";
-import { normalizeCodeRoles } from "./code-roles/roles";
-import { normalizeInvariant } from "./invariants/normalize";
+import { normalizeEntities } from "./code-entities/entities";
+import { normalizeRule } from "./rules/normalize";
 import { normalizeAliases } from "./aliases";
 import { checkFile } from "./pipeline";
-import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS } from "./utils/pattern";
+import { runIndexed, type RunStats } from "./index-run";
+import { prepareUsage } from "./usage-prepare";
+import { compactionLine } from "./fa-store";
+import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "./utils/pattern";
 import { renderReport, renderNotices } from "./report/cli-report";
-import { openProject } from "./config";
+import { openRun, endRun, wholeRepoProject } from "./scan-run";
 import { takeNotices } from "./report/notices";
 import { collectOverviewData as collectRaw, writeOverview as writeRaw } from "./report/user-report";
 import { toRel } from "./utils/imports";
 import { collectFiles } from "./utils/files";
-import { parseArgs } from "./args";
+import { parseArgs, type Args } from "./args";
 import { keyedDefs } from "./utils/keyed";
-import { isObj } from "./utils/field";
+import { isObj, type FieldValue } from "./utils/field";
+import { SCHEMA } from "./entities/schema";
 import * as configError from "./report/configErrors";
 import * as yaml from "js-yaml";
 import type { Project } from "ts-morph";
 import type { Arch, RawArch, RawNode } from "./entities/architecture";
+import type { ScanScope } from "./fa-index";
 import type { Finding } from "./entities/findings";
 import type { SeenStore } from "./utils/seen";
 import type { RuleOptions } from "./config-options";
@@ -36,14 +41,14 @@ const writeOverview = writeRaw;
 // tree builder reads.
 const nodesOf = (raw: RawArch): RawNode[] => keyedDefs(raw.nodes).filter((n): n is RawNode => n != null);
 
-// Every invariant id must be unique, and every role a node names must exist —
-// a typo would otherwise give a home to a role nothing ever infers.
-const checkBuilt = (arch: Pick<Arch, "invariants" | "codeRoles" | "nodes">): void => {
-	const ids = arch.invariants.map((i) => i.id);
-	if (new Set(ids).size !== ids.length) throw configError.duplicateInvariantIds(ids);
-	const known = new Set(Object.keys(arch.codeRoles));
-	for (const role of Object.keys(arch.nodes.roleHomes)) {
-		if (!known.has(role)) throw configError.nodeRoleUnknown(role);
+// Every rule id must be unique, and every entity a node names must exist —
+// a typo would otherwise give a home to an entity nothing ever infers.
+const checkBuilt = (arch: Pick<Arch, "rules" | "entities" | "nodes">): void => {
+	const ids = arch.rules.map((i) => i.id);
+	if (new Set(ids).size !== ids.length) throw configError.duplicateRuleIds(ids);
+	const known = new Set(Object.keys(arch.entities));
+	for (const entity of Object.keys(arch.nodes.entityHomes)) {
+		if (!known.has(entity)) throw configError.nodeEntityUnknown(entity);
 	}
 };
 
@@ -51,20 +56,74 @@ const checkBuilt = (arch: Pick<Arch, "invariants" | "codeRoles" | "nodes">): voi
 // optional. The rule's options bag carries the same sections beside the tool's
 // own keys, so it is accepted too — the normalizers validate every section and
 // ignore what is not theirs.
-type ArchSections = Pick<RawArch, "nodes" | "codeRoles" | "invariants" | "aliases" | "report">;
+type ArchSections = Pick<RawArch, "nodes" | "entities" | "rules" | "aliases" | "report">;
+
+// The tool's own option keys travel in the same bag as the architecture
+// sections (the ESLint rule hands both). They are not sections, and are not
+// shown in the section dictionary.
+const TOOL_KEYS = new Set<string>([
+	"config",
+	"configs",
+	"include",
+	"exts",
+	"similarity",
+	"barrelDepth",
+	"ignoreDirs",
+	"ignores",
+	"exportPath",
+	"file",
+	"report",
+]);
+
+// Old vocabulary is rejected BY NAME — the reader is shown the sections and
+// their meanings, never a guess at what an old key used to mean. `role` on a
+// node or in a `where` entry, `codeRole` as a filter key, and `$codeRole` as a
+// reference are all caught here, before any normalizer can silently ignore them.
+const walkVocabulary = (value: FieldValue): void => {
+	if (typeof value === "string") {
+		if (value.includes("$codeRole")) throw configError.legacyReference({ ref: "$codeRole" });
+		return;
+	}
+	if (Array.isArray(value)) {
+		for (const item of value) walkVocabulary(item);
+		return;
+	}
+	if (!isObj(value)) return;
+	for (const [key, item] of Object.entries(value)) {
+		if (key === "role") throw configError.legacyRoleKey();
+		if (key === "codeRole") throw configError.legacyFilterKey();
+		walkVocabulary(item);
+	}
+};
+
+const assertCurrentVocabulary = (raw: RawArch): void => {
+	for (const key of Object.keys(raw)) {
+		if (SCHEMA.top.includes(key) || TOOL_KEYS.has(key)) continue;
+		throw configError.unknownTopKey({ key });
+	}
+	walkVocabulary(raw as unknown as FieldValue);
+};
 
 const buildArchitecture = (raw: ArchSections | null | undefined): Arch => {
 	if (!isObj(raw)) throw configError.notAnObject();
 	const config: RawArch = raw;
+	assertCurrentVocabulary(config);
 	if (!nodesOf(config).length) throw configError.withoutNodes();
-	const codeRoles = config.codeRoles ? normalizeCodeRoles(config.codeRoles) : {};
-	const tree = buildTree(config.nodes);
-	const invariants = pipe(config.invariants ?? [], map((i) => normalizeInvariant(i, new Set(Object.keys(codeRoles)))));
+	// The alias map is read ONCE, before anything that can name a place: node
+	// names, rule globs, `location` filters and the import resolver all ask the
+	// same `utils/aliases` reader, so a specifier means the same everywhere.
+	const aliases = normalizeAliases(config.aliases ?? {});
+	const entities = config.entities ? normalizeEntities(config.entities, aliases) : {};
+	const tree = buildTree(config.nodes, aliases);
+	const rules = pipe(
+		config.rules ?? [],
+		map((i) => normalizeRule(i, new Set(Object.keys(entities)), aliases)),
+	);
 	const arch: Arch = {
 		nodes: tree,
-		codeRoles,
-		invariants,
-		aliases: normalizeAliases(config.aliases ?? {}),
+		entities,
+		rules,
+		aliases,
 		// The config as written, for consumers that show it back (the overview).
 		raw: config,
 	};
@@ -92,7 +151,11 @@ const parseArchitecture = (text: string, file: string): RawArch => {
 // Where the file itself is wrong — a missing comma, a tab used as indentation.
 // The parser knows the position; the reader needs it, so it travels in the
 // sentence.
-const describeParse = (error: { reason?: string; message?: string; mark?: { line: number; column: number } }): string => {
+const describeParse = (error: {
+	reason?: string;
+	message?: string;
+	mark?: { line: number; column: number };
+}): string => {
 	const reason = String(error.reason ?? error.message ?? error).split("\n")[0];
 	const at = error.mark ? ` (line ${error.mark.line + 1}, column ${error.mark.column + 1})` : "";
 
@@ -140,26 +203,156 @@ const loadArchitecture = (config: string | RawArch | RuleOptions | null | undefi
 	return naming(file, () => buildArchitecture(parseArchitecture(readConfigText(file), file)));
 };
 
-// The files a run checks: `--files` restricts the scan to the given files
-// (agent stop-hooks lint only changed files); otherwise every scanned file.
-const collectedFiles = (repoRoot: string, scanned: readonly string[], files: readonly string[]): { abs: string; rel: string }[] => {
-	if (files.length) {
-		return pipe(files, map((rel) => path.resolve(repoRoot, rel)), filter((abs) => fs.existsSync(abs) && fs.statSync(abs).isFile()), map((abs) => ({ abs, rel: toRel(repoRoot, abs) })));
-	}
+// `--barrel-depth <n>`: a positive integer, or the reader is told why not.
+const barrelDepthArg = (raw: string): number => {
+	const depth = Number(raw);
+	if (!Number.isInteger(depth) || depth < 1) throw configError.limitNotPositiveInteger({ key: "--barrel-depth", value: raw });
 
-	return pipe(scanned, map((abs) => ({ abs, rel: toRel(repoRoot, abs) })));
+	return depth;
 };
 
-// The run's findings: every checked file, one shared dedupe store.
-const runFindings = (files: readonly { abs: string; rel: string }[], run: { arch: Arch; project: Project; repoFiles: string[]; shouldCheck: (rel: string) => boolean }): { findings: Finding[]; orphans: string[] } => {
+// One `--files` entry: a FILE, or a FOLDER with the scanned files it holds.
+// A folder used to match nothing — the entry was dropped for not being a file and
+// the report came back empty. `scanned` is the universe, so a folder can never
+// pull in a file the scan does not read.
+const filesOfEntry = (repoRoot: string, scanned: readonly string[], entry: string): string[] => {
+	const abs = path.resolve(repoRoot, entry);
+	if (!fs.existsSync(abs)) return [];
+	if (fs.statSync(abs).isFile()) return [abs];
+	const prefix = abs.endsWith(path.sep) ? abs : `${abs}${path.sep}`;
+
+	return scanned.filter((file) => file.startsWith(prefix));
+};
+
+// The files a run checks: `--files` restricts the scan to the given files
+// (agent stop-hooks lint only changed files); otherwise every scanned file.
+const collectedFiles = (
+	repoRoot: string,
+	scanned: readonly string[],
+	files: readonly string[],
+): { abs: string; rel: string }[] => {
+	if (files.length) {
+		return pipe(
+			files,
+			flatMap((entry) => filesOfEntry(repoRoot, scanned, entry)),
+			map((abs) => ({ abs, rel: toRel(repoRoot, abs) })),
+		);
+	}
+
+	return pipe(
+		scanned,
+		map((abs) => ({ abs, rel: toRel(repoRoot, abs) })),
+	);
+};
+
+// The run's findings: every checked file, one shared dedupe store. The files are
+// checked against the ONE project over the scan — `references` asks across files,
+// so a per-file project would answer "nobody uses this" for a name the rest of
+// the repo calls.
+// What the index did, for `FA_INDEX_VERBOSE`; a failed write is always reported,
+// because the run then keeps its findings but forgets them.
+const reportIndex = (stats: RunStats, file: string | undefined): void => {
+	if (process.env.FA_INDEX_VERBOSE) {
+		console.error(
+			`fa index: ${stats.mode} stale=${stats.stale} zone=${stats.zone} extracted=${stats.extracted} written=${stats.written} chunks=${stats.chunks} compacted=${stats.compactions} pruned=${stats.pruned} bytes=${stats.bytes}`,
+		);
+	}
+	if (stats.warning !== null) console.error(`follow-architecture: ${stats.warning}`);
+	// Not a failure: the records are in the file and the file keeps its size. Said
+	// once per run, in the index's words, only when there is a file to name.
+	if (stats.compactionWarning !== null && file !== undefined)
+		console.error(`follow-architecture: ${compactionLine(file, stats.compactionWarning)}`);
+};
+
+// The files `--files` named that the scan never saw: those are checked the plain
+// way, because nothing about them is in the index.
+const outsideOf = (
+	files: readonly { abs: string; rel: string }[],
+	shouldCheck: (rel: string) => boolean,
+	inside: ReadonlySet<string>,
+): readonly { abs: string; rel: string }[] => pipe(files, filter((f) => shouldCheck(f.rel) && !inside.has(f.abs)));
+
+const runFindings = (
+	files: readonly { abs: string; rel: string }[],
+	run: {
+		arch: Arch;
+		repoFiles: string[];
+		shouldCheck: (rel: string) => boolean;
+		scanned: readonly string[];
+		scope: ScanScope;
+		index: string | undefined;
+		usage: string | undefined;
+	},
+): { findings: Finding[]; orphans: string[] } => {
 	const dedupe: SeenStore = new Map();
-	const findings = pipe(files, filter((f) => run.shouldCheck(f.rel)), flatMap((f) => checkFile(f.abs, run.arch, run.project, run.repoFiles, dedupe)));
-	const orphans = pipe(files, filter((f) => !run.shouldCheck(f.rel)), map((f) => f.rel), (r) => [...r].sort());
+	// The scan's own answers first: with an index the run reads what it already
+	// knows and only looks at what changed. Null means this run has no usable
+	// index, and the plain path below reads every file.
+	// `--files` narrows what is REPORTED, not what the repo answers: the index still
+	// covers every scanned file, so a dependency outside the list is still known.
+
+	const reported = new Set(
+		pipe(
+			files,
+			filter((f) => run.shouldCheck(f.rel)),
+			map((f) => f.rel),
+		),
+	);
+	const indexed = runIndexed({
+		arch: run.arch,
+		repoFiles: run.repoFiles,
+		absFiles: run.scanned,
+		scope: run.scope,
+		option: run.index,
+		usage: run.usage,
+		dedupe,
+		shouldCheck: (abs) => reported.has(toRel(run.arch.repoRoot ?? ".", abs)),
+	});
+	if (indexed !== null) reportIndex(indexed.stats, run.index);
+	// Who answers `references`, and — for the plain path below, which reads every
+	// file — the name counts that answer it without a project.
+	prepareUsage(run.usage, run.arch.repoRoot ?? ".", run.repoFiles);
+	const project = wholeRepoProject();
+	// `--files` may name a file outside the scan scope: that one is checked the
+	// plain way, exactly as before.
+	const inside = new Set(run.scanned);
+	const outside = indexed === null ? [] : outsideOf(files, run.shouldCheck, inside);
+	const findings =
+		indexed !== null
+			? [
+					...indexed.findings,
+					...pipe(
+						outside,
+						flatMap((f) => checkFile(f.abs, run.arch, project, run.repoFiles, dedupe)),
+					),
+				]
+			: pipe(
+					files,
+					filter((f) => run.shouldCheck(f.rel)),
+					flatMap((f) => checkFile(f.abs, run.arch, project, run.repoFiles, dedupe)),
+				);
+	const orphans = pipe(
+		files,
+		filter((f) => !run.shouldCheck(f.rel)),
+		map((f) => f.rel),
+		(r) => [...r].sort(),
+	);
 
 	return { findings, orphans };
 };
 
-const writeOverviewReport = (args: { overview: string; check: boolean }, run: { arch: Arch; findings: Finding[]; orphans: string[]; repoFiles: string[]; repoRoot: string; configPath: string | undefined; project: Project }): number => {
+const writeOverviewReport = (
+	args: { overview: string; check: boolean },
+	run: {
+		arch: Arch;
+		findings: Finding[];
+		orphans: string[];
+		repoFiles: string[];
+		repoRoot: string;
+		configPath: string | undefined;
+		project: Project;
+	},
+): number => {
 	const data = collectOverviewData({
 		arch: run.arch,
 		findings: run.findings,
@@ -171,14 +364,19 @@ const writeOverviewReport = (args: { overview: string; check: boolean }, run: { 
 		project: run.project,
 	});
 	const written = writeOverview(data, path.resolve(run.repoRoot, args.overview));
-	console.log(`wrote ${path.relative(run.repoRoot, written.path)} (${run.findings.length} findings, ${Math.round(written.bytes / 1024)} kB)`);
+	console.log(
+		`wrote ${path.relative(run.repoRoot, written.path)} (${run.findings.length} findings, ${Math.round(written.bytes / 1024)} kB)`,
+	);
 	const caveats = renderNotices(takeNotices());
 	if (caveats) console.log(caveats);
 
 	return args.check && run.findings.length > 0 ? 1 : 0;
 };
 
-const writeTextReport = (args: { out: string | null | undefined; check: boolean }, run: { findings: Finding[]; orphans: string[]; repoRoot: string }): number => {
+const writeTextReport = (
+	args: { out: string | null | undefined; check: boolean },
+	run: { findings: Finding[]; orphans: string[]; repoRoot: string },
+): number => {
 	const rewritten = renderReport(run.findings, run.repoRoot, { orphans: run.orphans });
 	const text = `${rewritten}${renderNotices(takeNotices())}`;
 	if (args.out) {
@@ -191,39 +389,92 @@ const writeTextReport = (args: { out: string | null | undefined; check: boolean 
 	return args.check && run.findings.length > 0 ? 1 : 0;
 };
 
+const configOf = (args: Args, cwd: string): string | null | undefined =>
+	typeof args.config === "string" ? path.resolve(cwd, args.config) : args.config;
+
+// ONE DIRECTORY, ONE NAME. The index is keyed by the repo root, and the same
+// directory answers to several names: a symlinked home reaches it as `/home/...`
+// or as `/var/home/...`, and the CLI and the editor's server each pick their own.
+// An index written under one spelling was foreign under the other, so the rule
+// silently re-read the whole repo on its first pull — a `--config` path the shell
+// spelled one way and the server another were two repos. Both entry points
+// canonicalise the root BEFORE it becomes a file path, so the file, the header and
+// every abs path in it agree.
+const canonicalRoot = (dir: string): string => {
+	try {
+		return fs.realpathSync(dir);
+	} catch {
+		return dir;
+	}
+};
+
+// The repo starts where the architecture file is — the SAME anchor the ESLint
+// rule uses — so `--config ../arch.yaml` scans the repo that file describes.
+// An explicit `--cwd` still decides where the scan begins.
+const repoOf = (args: Args, cwd: string): string => {
+	if (typeof args.config !== "string" || args.cwd != null) return canonicalRoot(cwd);
+
+	return canonicalRoot(path.dirname(path.resolve(cwd, args.config)));
+};
+
 const main = (argv: string[]): number => {
 	const args = parseArgs(argv);
 	if (args.help) {
-		console.log("usage: follow-architecture [--config <path>] [--ext <.ext>]... [--ignore <glob>]... [--ignore-dir <name>]... [--files <path>]... [--out <path>] [--overview [path]] [--check]");
+		console.log(
+			"usage: follow-architecture [--config <path>] [--ext <.ext>]... [--ignore <glob>]... [--ignore-dir <name>]... [--files <path>]... [--out <path>] [--overview [path]] [--index <path|off>] [--usage <checker|index>] [--barrel-depth <n>] [--check]",
+		);
 
 		return 0;
 	}
 	const cwd = path.resolve(args.cwd ?? process.cwd());
-	// The repo starts where the architecture file is — the SAME anchor the ESLint
-	// rule uses — so `--config ../arch.yaml` scans the repo that file describes.
-	// An explicit `--cwd` still decides where the scan begins.
-	const configPath = typeof args.config === "string" ? path.resolve(cwd, args.config) : args.config;
-	const repoRoot = typeof configPath === "string" && args.cwd == null ? path.dirname(configPath) : cwd;
+	const configPath = configOf(args, cwd);
+	const repoRoot = repoOf(args, cwd);
 	const arch = loadArchitecture(configPath);
 	arch.repoRoot = repoRoot;
+	// How far a name may travel through barrels before the walk stops. A TOOL
+	// option (`--barrel-depth`, the rule's `barrelDepth`), never a config section:
+	// where a name is judged is the law, not a per-repo budget.
+	if (args.barrelDepth !== undefined) arch.barrelDepth = barrelDepthArg(args.barrelDepth);
 	const shouldCheck = matchers(arch);
 	// Scan scope is the TOOL's: its defaults, extended by `--ext`, never by the
 	// architecture (which describes code, not how to find it).
 	const exts = [...new Set([...DEFAULT_EXTS, ...(args.ext ?? [])])];
 	const ignoreDirs = [...new Set([...DEFAULT_IGNORE_DIRS, ...(args.ignoreDir ?? [])])];
+	// Repo-relative paths the tool does not read at all — the apps, the platform
+	// packages and the tooling outside the contract — extended by `--ignore`.
+	const ignoreGlobs = [...new Set([...DEFAULT_IGNORE_PATHS, ...(args.ignore ?? [])])];
 	// ONE walk: the scan list, the repo file list and the ts-morph project are the
 	// same set of files. `references` asks who uses a name ACROSS files.
-	const scanned = collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs: args.ignore ?? [] });
-	const project = openProject(repoRoot, scanned, arch);
+	const scanned = collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs });
+	// The scan's file list decides which project holds what: per-file work reads the
+	// shards this run opens, whole-repo questions read the one project over `scanned`.
+	openRun({ repoRoot, arch, absFiles: scanned });
 	const collected = collectedFiles(repoRoot, scanned, args.files);
 	// `repoFiles` is the FULL repo file list (for import resolution and folder
 	// facts), even when `--files` restricts which files are CHECKED.
-	const repoFiles = pipe(scanned, map((abs) => toRel(repoRoot, abs)));
-	const { findings, orphans } = runFindings(collected, { arch, project, repoFiles, shouldCheck });
-	const run = { arch, findings, orphans, repoFiles, repoRoot, configPath, project };
-	if (args.overview) return writeOverviewReport({ overview: args.overview, check: args.check }, run);
+	const repoFiles = pipe(
+		scanned,
+		map((abs) => toRel(repoRoot, abs)),
+	);
+	const scope = { exts, ignoreDirs, ignoreGlobs };
+	const { findings, orphans } = runFindings(collected, {
+		arch,
+		repoFiles,
+		shouldCheck,
+		scanned,
+		scope,
+		index: args.index,
+		usage: args.usage,
+	});
+	const code = args.overview
+		? writeOverviewReport(
+				{ overview: args.overview, check: args.check },
+				{ arch, findings, orphans, repoFiles, repoRoot, configPath, project: wholeRepoProject() },
+			)
+		: writeTextReport({ out: args.out, check: args.check }, { findings, orphans, repoRoot });
+	endRun();
 
-	return writeTextReport({ out: args.out, check: args.check }, { findings, orphans, repoRoot });
+	return code;
 };
 
-export { main, loadArchitecture, buildArchitecture };
+export { main, loadArchitecture, buildArchitecture, canonicalRoot, repoOf };

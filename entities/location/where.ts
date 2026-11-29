@@ -1,23 +1,31 @@
 "use strict";
 
 // THE `where` GRAMMAR — one implementation of "here" / "by this code", shared by
-// node `role:` homes, codeRole actions and invariant `where`/`except`.
+// node `entity:` homes, entity actions and rule `where`/`except`.
 //
 // An entry is one of:
-//   { role }        code that IS that role (its file declares it)
-//   { role, same }  …and in the SAME node instance as the target
+//   { entity }        code that IS that entity (its file declares it)
+//   { entity, same }  …and in the SAME node instance as the target
 //   { node }        any file under that declared node
-//   { template }    a path built from the tree (role homes)
+//   { template }    a path built from the tree (entity homes)
 //   "glob"          a path pattern
 //   { <filter> }    any filter over the file's facts
 
-import { compilePattern } from "../../utils/pattern";
-import { matchNode, deepestMatch } from "../tree/match";
-import { matches, isObj } from "../queries";
+import { compilePattern } from "@md-code/follow-architecture/utils/pattern";
+import { expandLocationFilters, expandPattern, type Aliases } from "@md-code/follow-architecture/utils/aliases";
+import { matchNode, deepestMatch } from "@md-code/follow-architecture/entities/tree/match";
+import { matches, isObj } from "@md-code/follow-architecture/entities/queries";
 import { dirOf } from "./place";
-import { toList, type FieldValue } from "../../utils/field";
-import type { Arch, QueryFilter, QueryScope, WhereEntry, WhereType } from "../architecture";
-import type { FileFacts } from "../facts";
+import * as configError from "@md-code/follow-architecture/report/configErrors";
+import { toList, type FieldValue } from "@md-code/follow-architecture/utils/field";
+import type {
+	Arch,
+	QueryFilter,
+	QueryScope,
+	WhereEntry,
+	WhereType,
+} from "@md-code/follow-architecture/entities/architecture";
+import type { FileFacts } from "@md-code/follow-architecture/entities/facts";
 
 // The query engine, taken through a typed view so this module never meets an
 // `any` at the call site. `queries` requires the location module for `location`,
@@ -29,21 +37,44 @@ type Caps = Record<string, string | undefined>;
 type ObjEntry = { readonly [key: string]: FieldValue };
 
 const readObjEntry = (entry: ObjEntry): WhereEntry => {
-	if (entry.role != null) return { type: "role", role: String(entry.role), same: Boolean(entry.same), via: entry.via === "import" ? "import" : null };
+	if ("role" in entry) throw configError.unknownWhereKey({ key: "role" });
+	if (entry.entity != null)
+		return {
+			type: "entity",
+			entity: String(entry.entity),
+			same: Boolean(entry.same),
+			via: entry.via === "import" ? "import" : null,
+		};
 	if (entry.node != null) return { type: "node", node: String(entry.node) };
 	if (entry.template != null) return { type: "template", template: String(entry.template) };
 	return { type: "query", query: entry };
 };
 
-// Normalize one entry. `roles` (a Set of declared slugs) lets a bare string that
-// names a role become a role reference; without it every string is a glob.
-const parseWhereEntry = (entry: FieldValue, roles: Set<string> | null = null): WhereEntry => {
-	if (typeof entry === "string") return roles?.has(entry) && !entry.includes("/") && !entry.includes("*") ? { type: "role", role: entry, same: false } : { type: "glob", glob: entry };
+// Normalize one entry. `entities` (a Set of declared slugs) lets a bare string that
+// names an entity become an entity reference; without it every string is a glob.
+// `aliases` turns a `@`-prefixed glob or a `location` filter into the repo path it
+// names — ONE reading of the alias map, shared with the import resolver and the
+// node tree.
+const parseWhereEntry = (
+	entry: FieldValue,
+	entities: Set<string> | null = null,
+	aliases: Aliases | null = null,
+): WhereEntry => {
+	if (typeof entry === "string")
+		return entities?.has(entry) && !entry.includes("/") && !entry.includes("*")
+			? { type: "entity", entity: entry, same: false }
+			: { type: "glob", glob: expandPattern(aliases, entry) };
 	if (!isObj(entry)) return { type: "query", query: entry };
-	return readObjEntry(entry);
+	const rewritten = expandLocationFilters(entry, aliases);
+
+	return readObjEntry(isObj(rewritten) ? rewritten : entry);
 };
 
-const parseWhere = (value: FieldValue | null | undefined, roles: Set<string> | null = null): WhereEntry[] => toList(value).map((e) => parseWhereEntry(e, roles));
+const parseWhere = (
+	value: FieldValue | null | undefined,
+	entities: Set<string> | null = null,
+	aliases: Aliases | null = null,
+): WhereEntry[] => toList(value).map((e) => parseWhereEntry(e, entities, aliases));
 
 const patternOf = (entry: WhereEntry): string | null => {
 	if (entry.type === "glob") return entry.glob ?? null;
@@ -70,13 +101,15 @@ const sameCaps = (source: Caps, target: Caps | null): boolean => {
 	return true;
 };
 
-// `{ role }` — the file declares that role, and (for `same`) in the SAME node.
-const matchesRole = (...args: [entry: WhereEntry, rel: string, arch: Arch, facts: FileFacts | null | undefined, targetCaps: Caps | null]): boolean => {
+// `{ entity }` — the file declares that entity, and (for `same`) in the SAME node.
+const matchesEntity = (
+	...args: [entry: WhereEntry, rel: string, arch: Arch, facts: FileFacts | null | undefined, targetCaps: Caps | null]
+): boolean => {
 	const [entry, rel, arch, facts, targetCaps] = args;
-	if (!(facts?.roles ?? []).includes(entry.role ?? "")) return false;
+	if (!(facts?.entities ?? []).includes(entry.entity ?? "")) return false;
 	if (!entry.same) return true;
 	const nodeM = deepestMatch(rel, arch);
-	return sameCaps(nodeM ? matchNode(nodeM.node, rel)?.caps ?? {} : {}, targetCaps);
+	return sameCaps(nodeM ? (matchNode(nodeM.node, rel)?.caps ?? {}) : {}, targetCaps);
 };
 
 // `{ node }` — the path is inside that declared node.
@@ -87,12 +120,20 @@ const matchesNodeEntry = (entry: WhereEntry, rel: string, arch: Arch): boolean =
 };
 
 // Does this entry designate `rel` for a file with these facts?
-const matchesWhere = (...args: [entry: WhereEntry | null | undefined, rel: string, arch: Arch, facts: FileFacts | null | undefined, targetCaps?: Caps | null]): boolean => {
+const matchesWhere = (
+	...args: [
+		entry: WhereEntry | null | undefined,
+		rel: string,
+		arch: Arch,
+		facts: FileFacts | null | undefined,
+		targetCaps?: Caps | null,
+	]
+): boolean => {
 	const [entry, rel, arch, facts, targetCaps = null] = args;
 	if (!entry) return false;
 	const pattern = patternOf(entry);
 	if (pattern != null) return capsAgree(pattern, rel, targetCaps);
-	if (entry.type === "role") return matchesRole(entry, rel, arch, facts, targetCaps);
+	if (entry.type === "entity") return matchesEntity(entry, rel, arch, facts, targetCaps);
 	if (entry.type === "node") return matchesNodeEntry(entry, rel, arch);
 	// The scope IS the facts (plus the file and the tree), so a `$ref` can compare
 	// one fact with another.
@@ -100,7 +141,15 @@ const matchesWhere = (...args: [entry: WhereEntry | null | undefined, rel: strin
 };
 
 // `true` when NO entry allows it.
-const checkWhere = (...args: [entries: WhereEntry[] | null | undefined, rel: string, arch: Arch, facts: FileFacts | null | undefined, targetCaps?: Caps | null]): boolean => {
+const checkWhere = (
+	...args: [
+		entries: WhereEntry[] | null | undefined,
+		rel: string,
+		arch: Arch,
+		facts: FileFacts | null | undefined,
+		targetCaps?: Caps | null,
+	]
+): boolean => {
 	const [entries, rel, arch, facts, targetCaps = null] = args;
 	for (const entry of entries ?? []) if (matchesWhere(entry, rel, arch, facts, targetCaps)) return false;
 
@@ -108,11 +157,21 @@ const checkWhere = (...args: [entries: WhereEntry[] | null | undefined, rel: str
 };
 
 // How code is reached through a declared accessor without an import.
-const accessorLabel = (e: { scope?: string | null; segments?: string[] | null } | null | undefined): string => (e?.scope === "function" || e?.scope === "method" ? `${(e.segments ?? []).join(".")}(…)` : (e?.segments ?? []).join("."));
+// A typed door is spelled by its parameter: `(value: DefaultTheme)`.
+const typeLabel = (type: string): string => `(value: ${type.slice(type.lastIndexOf(".") + 1)})`;
+
+const accessorLabel = (
+	e: { scope?: string | null; segments?: string[] | null; type?: string | null } | null | undefined
+): string => {
+	const segments = e?.segments ?? [];
+	if (!segments.length && e?.type) return typeLabel(e.type);
+
+	return e?.scope === "function" || e?.scope === "method" ? `${segments.join(".")}(…)` : segments.join(".");
+};
 
 const kindOf = (entry: WhereEntry): WhereType | null => {
 	if (entry.type) return entry.type;
-	if (entry.role) return "role";
+	if (entry.entity) return "entity";
 	if (entry.node) return "node";
 	if (entry.glob) return "glob";
 	if (entry.template) return "template";
@@ -121,14 +180,15 @@ const kindOf = (entry: WhereEntry): WhereType | null => {
 
 const orText = (value: string | undefined, fallback: string): string => value ?? fallback;
 
-const roleLabel = (entry: WhereEntry): string => `role ${orText(entry.role, "")}${entry.same ? " (same instance)" : ""}`;
+const entityLabel = (entry: WhereEntry): string =>
+	`entity ${orText(entry.entity, "")}${entry.same ? " (same instance)" : ""}`;
 
 // How one `where` entry reads inside a sentence — the ONE place that knows the
 // entry vocabulary.
 const labelOf = (entry: WhereEntry | null | undefined): string => {
 	if (!entry) return "—";
 	const kind = kindOf(entry);
-	if (kind === "role") return roleLabel(entry);
+	if (kind === "entity") return entityLabel(entry);
 	if (kind === "node") return `node ${orText(entry.node, "")}`;
 	if (kind === "glob") return orText(entry.glob, "—");
 	if (kind === "template") return orText(entry.template, "—");
@@ -171,10 +231,16 @@ const resolveSegment = (seg: string, i: number, relSegs: string[], caps: Caps | 
 
 // A declared template resolved to a concrete path. ONE implementation, used by
 // every caller that needs "where does this template point for THIS file".
-const fillTemplate = (template: string | null | undefined, rel: string | null = null, caps: Caps | null = null): string | null => {
+const fillTemplate = (
+	template: string | null | undefined,
+	rel: string | null = null,
+	caps: Caps | null = null,
+): string | null => {
 	if (template == null) return null;
 	const segs = String(template).split("/");
-	const relSegs = String(rel ?? "").split("/").filter(Boolean);
+	const relSegs = String(rel ?? "")
+		.split("/")
+		.filter(Boolean);
 	const out: string[] = [];
 	for (let i = 0; i < segs.length; i += 1) {
 		const seg = segs[i];
@@ -199,11 +265,23 @@ const entryKey = (entry: WhereEntry, rel: string, arch: Arch, facts: FileFacts |
 	if (filled == null) return fileDir;
 	// A template that names a FAMILY (`…/actions/*.ts`) designates the folder the
 	// family lives in.
-	const star = String(template).split("/").findIndex((s) => s.includes("*"));
+	const star = String(template)
+		.split("/")
+		.findIndex((s) => s.includes("*"));
 	if (star === -1) return filled;
 
 	return filled.split("/").slice(0, star).join("/") || fileDir;
 };
 
-export { toList, parseWhereEntry, parseWhere, matchesWhere, checkWhere, accessorLabel, labelOf, fillTemplate, entryKey };
+export {
+	toList,
+	parseWhereEntry,
+	parseWhere,
+	matchesWhere,
+	checkWhere,
+	accessorLabel,
+	labelOf,
+	fillTemplate,
+	entryKey,
+};
 export type { Caps };

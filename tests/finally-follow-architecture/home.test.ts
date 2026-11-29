@@ -7,8 +7,8 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { main } from "../../main";
 
-// A role (`probe`) whose home is the feature subfolder `src/{kebab-case}/actions`.
-// The built-in role-home check must flag a probe candidate that sits in a feature
+// An entity (`probe`) whose home is the feature subfolder `src/{kebab-case}/actions`.
+// The built-in entity-home check must flag a probe candidate that sits in a feature
 // folder but NOT in its `actions/` subfolder, and stay silent inside the home
 // folder or in a file that is not inside any feature folder instance.
 const ARCH = JSON.stringify({
@@ -17,20 +17,20 @@ const ARCH = JSON.stringify({
 		{ slug: "feature", name: "{kebab-case}", parent: "src", children: ["actions", "**/*.ts"] },
 		{
 			slug: "actions",
-			role: "probe",
+			entity: "probe",
 			name: "actions",
 			parent: "feature",
 			children: ["**/*.ts"],
 		},
 	],
-	codeRoles: [
+	entities: [
 		{
 			slug: "probe",
 			infer: [{ kind: { own: { is: { equals: "ArrowFunction" } } } }],
 			actions: { declare: { where: ["**/*.ts"] }, export: { where: ["**/*.ts"] } },
 		},
 	],
-	invariants: [],
+	rules: [],
 });
 
 let root;
@@ -75,28 +75,45 @@ const findings = (printed) => {
 	return m ? Number(m[1]) : 0;
 };
 
-describe("role home check", () => {
-	it("flags a role candidate sitting in a feature folder but outside its home subfolder", () => {
-		const { printed, code } = run(["--config", path.join(root, "architecture.json"), "--check", "--files", "src/alpha/store.ts"]);
+describe("entity home check", () => {
+	it("flags an entity candidate sitting in a feature folder but outside its home subfolder", () => {
+		const { printed, code } = run([
+			"--config",
+			path.join(root, "architecture.json"),
+			"--check",
+			"--files",
+			"src/alpha/store.ts",
+		]);
 		expect(code).toBe(1);
 		// the concrete resolved home is in the message, and so is the candidate
 		expect(printed).toContain("belongs in `src/alpha/actions`");
 		expect(printed).toContain("`go`");
 	});
 
-	it("does not flag a role candidate inside its home folder", () => {
-		const { printed, code } = run(["--config", path.join(root, "architecture.json"), "--check", "--files", "src/alpha/actions/go.ts"]);
+	it("does not flag an entity candidate inside its home folder", () => {
+		const { printed, code } = run([
+			"--config",
+			path.join(root, "architecture.json"),
+			"--check",
+			"--files",
+			"src/alpha/actions/go.ts",
+		]);
 		expect(code).toBe(0);
 	});
 
 	it("does not flag a file that is not inside any feature folder instance", () => {
-		const { printed, code } = run(["--config", path.join(root, "architecture.json"), "--check", "--files", "src/beta/model.ts"]);
+		const { printed, code } = run([
+			"--config",
+			path.join(root, "architecture.json"),
+			"--check",
+			"--files",
+			"src/beta/model.ts",
+		]);
 		// `n` IS a declaration, and declaring is a relation — the architecture says
 		// nothing about it, so it is reported as such. What this test guards is that
 		// it is never called a misplaced `probe`.
 		expect(code).toBe(1);
 		expect(printed).not.toContain("belong in");
-		expect(printed).toContain("has no role");
+		expect(printed).toContain("has no entity");
 	});
 });
-

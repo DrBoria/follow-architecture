@@ -1,7 +1,7 @@
 "use strict";
 
 // The tree row's styled pieces: one row per node, indented by depth, with the
-// action dots, the role badge and the counts. Split from the component so the
+// action dots, the entity badge and the counts. Split from the component so the
 // row's markup reads as one screen, not a style sheet.
 
 import styled from "styled-components";
@@ -15,7 +15,9 @@ const Row = styled.div<{ $depth: number; $selected?: boolean }>`
 	overflow: hidden;
 	cursor: pointer;
 	background: ${(p) => (p.$selected ? "rgba(110,168,254,0.15)" : "transparent")};
-	&:hover { background: ${(p) => (p.$selected ? "rgba(110,168,254,0.2)" : "rgba(255,255,255,0.04)")}; }
+	&:hover {
+		background: ${(p) => (p.$selected ? "rgba(110,168,254,0.2)" : "rgba(255,255,255,0.04)")};
+	}
 `;
 
 const Chevron = styled.span<{ $open?: boolean }>`
@@ -36,14 +38,14 @@ const Name = styled.span<{ $file?: boolean }>`
 	max-width: 52%;
 	overflow: hidden;
 	text-overflow: ellipsis;
-	/* The folder NAME is the row: it never shrinks. The role badge next to it is
+	/* The folder NAME is the row: it never shrinks. The entity badge next to it is
 	   the thing that gives way (it has its own ellipsis). */
 	flex: 0 0 auto;
 	color: ${(p) => (p.$file ? p.theme.color.text : p.theme.color.accent)};
 `;
 
 // The path used to be its own column, and it was the widest thing in the row:
-// rows overflowed and the role badge was clipped. The row is already nested, so
+// rows overflowed and the entity badge was clipped. The row is already nested, so
 // the path is a tooltip now.
 
 const Count = styled.span`

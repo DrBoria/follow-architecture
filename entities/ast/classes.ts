@@ -2,14 +2,14 @@
 
 // Class entities: members, decorators, base class, implemented interfaces and
 // constructor parameters. That is what makes an Angular component / Nest
-// provider / TypeORM entity expressible as a code role at all — and equally a
+// injectable / TypeORM entity expressible as a code entity at all — and equally a
 // plain model. The engine knows nothing about what `@Component` means.
 
 import { type ClassDeclaration, type ClassExpression } from "ts-morph";
 import { kindName, startLine, nodeText } from "./tree";
 import { decoratorsOf } from "./modifiers";
 import type { LooseNode } from "./loose";
-import type { Candidate, AnyMember, ConstructorParam } from "../facts";
+import type { Candidate, AnyMember, ConstructorParam } from "@md-code/follow-architecture/entities/facts";
 
 type ClassNode = ClassDeclaration | ClassExpression;
 
@@ -49,7 +49,11 @@ const memberFact = (m: LooseNode): AnyMember => {
 };
 
 const constructorParamsOf = (ctor: LooseNode | null): ConstructorParam[] =>
-	(ctor?.getParameters?.() ?? []).map((p) => ({ name: p.getName?.() ?? "", type: p.getTypeNode?.()?.getText() ?? null, decorators: decoratorsOf(p) }));
+	(ctor?.getParameters?.() ?? []).map((p) => ({
+		name: p.getName?.() ?? "",
+		type: p.getTypeNode?.()?.getText() ?? null,
+		decorators: decoratorsOf(p),
+	}));
 
 // A class is a candidate like any other, so it receives every generic candidate
 // fact (location, lines, kind, calls, assignments …) and adds only what a

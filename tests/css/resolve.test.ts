@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { Node, SyntaxKind, type SourceFile } from "ts-morph";
 import { createTsProject, loadSourceFile } from "../../entities/ast";
 import * as css from "../../css";
-import { expressionNodesOf } from "../../css/styled/template";
-import { scopeFromFacts, scopeFromSourceFile } from "../../css/core/scope";
-import { mergeScopes, resolveDeclaration, withProviders } from "../../css/resolve/resolve";
-import type { ProviderLiteral } from "../../css/core/scope-types";
+import { expressionNodesOf } from "../../css/syntax/styled/template";
+import { scopeFromFacts, scopeFromSourceFile } from "../../css/value/scope";
+import { mergeScopes, resolveDeclaration, withObjects } from "../../css/value/resolve";
+import type { ObjectLiteral } from "../../css/value/scope";
 
 // The value resolver is a FACT producer: it walks a declaration value to the
 // concrete text(s) it reaches — through `${…}`, `var()`, `$var` and `calc()` —
@@ -14,13 +14,18 @@ import type { ProviderLiteral } from "../../css/core/scope-types";
 // property list or a value list, and every expected value is what the source
 // actually reaches.
 //
-// Providers are now explicit (which literals are providers is a ROLE question):
+// Providers are now explicit (which literals are providers is a ENTITY question):
 // this helper reads every object-literal variable in a file as a provider, which
 // is what these fixtures spell their themes as.
 const unwrapLiteral = (node: Node): Node => {
 	let current = node;
 	for (;;) {
-		if (Node.isAsExpression(current) || Node.isSatisfiesExpression(current) || Node.isParenthesizedExpression(current) || Node.isNonNullExpression(current)) {
+		if (
+			Node.isAsExpression(current) ||
+			Node.isSatisfiesExpression(current) ||
+			Node.isParenthesizedExpression(current) ||
+			Node.isNonNullExpression(current)
+		) {
 			current = current.getExpression();
 			continue;
 		}
@@ -29,8 +34,8 @@ const unwrapLiteral = (node: Node): Node => {
 	}
 };
 
-const providersOf = (sf: SourceFile): ProviderLiteral[] => {
-	const out: ProviderLiteral[] = [];
+const providersOf = (sf: SourceFile): ObjectLiteral[] => {
+	const out: ObjectLiteral[] = [];
 	for (const declaration of sf.getVariableDeclarations()) {
 		const initializer = declaration.getInitializer();
 		if (!initializer) continue;
@@ -45,7 +50,7 @@ const templateOf = (code: string) => {
 	const sf = loadSourceFile(createTsProject(), "a/box.tsx", code);
 	const [node] = sf.getDescendantsOfKind(SyntaxKind.TaggedTemplateExpression);
 
-	return { sf, node, facts: css.templateFacts(node, { providers: providersOf(sf) }) };
+	return { sf, node, facts: css.templateFacts(node, { objects: providersOf(sf) }) };
 };
 
 const declaration = (facts: ReturnType<typeof css.templateFacts>, prop: string) => {
@@ -68,7 +73,7 @@ const Box = styled.div\`
 		const resolution = declaration(facts, "box-shadow");
 		expect(resolution.rawValue).toContain("theme.shadows.card");
 		expect(resolution.resolvedValues).toEqual([
-			{ value: "0 2px 4px rgba(0, 0, 0, 0.3)", provider: null, mediaVariant: null, valid: true, problems: [] },
+			{ value: "0 2px 4px rgba(0, 0, 0, 0.3)", object: null, mediaVariant: null, valid: true, problems: [] },
 		]);
 		expect(resolution.unresolved).toEqual([]);
 	});
@@ -85,13 +90,15 @@ const Box = styled.div\`
 		const { sf, node, facts } = templateOf(CODE);
 		const scssFacts = css.stylesheetFacts("a/tokens.scss", SCSS);
 		expect(scssFacts).not.toBeNull();
-		const scope = withProviders(mergeScopes(scopeFromSourceFile(sf), scopeFromFacts(scssFacts!)), providersOf(sf));
+		const scope = withObjects(mergeScopes(scopeFromSourceFile(sf), scopeFromFacts(scssFacts!)), providersOf(sf));
 		const nodes = expressionNodesOf(node.getTemplate());
 		const width = facts.declarations.find((decl) => decl.prop === "width");
 		expect(width).toBeDefined();
 
 		const resolution = resolveDeclaration(width!, { scope, expression: (index) => nodes[index] ?? null });
-		expect(resolution.resolvedValues).toEqual([{ value: "calc(8px + 8px + 4px)", provider: null, mediaVariant: null, valid: true, problems: [] }]);
+		expect(resolution.resolvedValues).toEqual([
+			{ value: "calc(8px + 8px + 4px)", object: null, mediaVariant: null, valid: true, problems: [] },
+		]);
 		expect(resolution.unresolved).toEqual([]);
 	});
 
@@ -131,7 +138,9 @@ const Box = styled.div\`
 `);
 
 		const resolution = declaration(facts, "padding");
-		expect(resolution.resolvedValues).toEqual([{ value: "8px", provider: null, mediaVariant: null, valid: true, problems: [] }]);
+		expect(resolution.resolvedValues).toEqual([
+			{ value: "8px", object: null, mediaVariant: null, valid: true, problems: [] },
+		]);
 		expect(resolution.unresolved).toEqual([]);
 	});
 
@@ -175,7 +184,7 @@ const Box = styled.div\`
 `);
 
 		const resolution = declaration(facts, "background-image");
-		const readings = resolution.resolvedValues.map((item) => [item.provider, item.value, item.valid]).sort();
+		const readings = resolution.resolvedValues.map((item) => [item.object, item.value, item.valid]).sort();
 		expect(readings).toEqual([
 			["liquidGlass", "blur(10px)", false],
 			["viking", "url(noise.png)", true],
@@ -200,7 +209,9 @@ const Box = styled.div\`
 		const facts = css.stylesheetFacts("a/theme.scss", "$gap: 4px;\n.a { --x: $gap; padding: var(--x); }");
 		expect(facts).not.toBeNull();
 		const padding = facts!.declarations.find((decl) => decl.prop === "padding");
-		expect(padding?.resolution?.resolvedValues).toEqual([{ value: "4px", provider: null, mediaVariant: null, valid: true, problems: [] }]);
+		expect(padding?.resolution?.resolvedValues).toEqual([
+			{ value: "4px", object: null, mediaVariant: null, valid: true, problems: [] },
+		]);
 	});
 
 	it("a plain CSS document validates a typed value generically", () => {
@@ -223,7 +234,7 @@ const Box = styled.div\`
 \`;`,
 		);
 		const templates = sf.getDescendantsOfKind(SyntaxKind.TaggedTemplateExpression);
-		const facts = css.templateFacts(templates[templates.length - 1], { providers: providersOf(sf) });
+		const facts = css.templateFacts(templates[templates.length - 1], { objects: providersOf(sf) });
 
 		const resolution = declaration(facts, "margin-right");
 		// The block contributes no TEXT to the value: what remains ("0") is the
@@ -282,7 +293,7 @@ export default base;`,
 			.flatMap(providersOf)
 			.filter((provider) => provider.name === "base");
 
-		return css.templateFacts(node, { providers });
+		return css.templateFacts(node, { objects: providers });
 	};
 
 	it("a theme composed of imported parts: default export, spread and a computed rhythm", () => {
@@ -324,7 +335,8 @@ export default base;`,
 		expect(declaration(facts, "height").unresolved.map((item) => item.kind)).toEqual(["undeclared-var"]);
 	});
 
-	it("a theme path through a local member and a spread resolves, not reports", () => {		const project = themeProject();
+	it("a theme path through a local member and a spread resolves, not reports", () => {
+		const project = themeProject();
 		const facts = factsOf(
 			project,
 			`const Box = styled.div\`
@@ -356,7 +368,9 @@ export default base;`,
 		);
 
 		const resolution = declaration(facts, "min-height");
-		expect(resolution.resolvedValues.map((item) => [item.value, item.mediaVariant, item.valid])).toEqual([["calc(720px - 100px)", "@media (min-width: 600px)", true]]);
+		expect(resolution.resolvedValues.map((item) => [item.value, item.mediaVariant, item.valid])).toEqual([
+			["calc(720px - 100px)", "@media (min-width: 600px)", true],
+		]);
 		expect(resolution.unresolved).toEqual([]);
 	});
 });
@@ -392,7 +406,9 @@ const Title = styled.h2\`
 
 		const resolution = declaration(facts, "color");
 		expect(resolution.resolvedValues.map((item) => item.value)).toEqual(["#222"]);
-		expect(resolution.unresolved).toEqual([{ kind: "absent", text: expect.stringContaining("theme.colors.highlighted"), provider: "partial" }]);
+		expect(resolution.unresolved).toEqual([
+			{ kind: "absent", text: expect.stringContaining("theme.colors.highlighted"), object: "partial" },
+		]);
 	});
 });
 
@@ -483,7 +499,8 @@ const Box = styled.div\`
 // can check and a value we cannot. A valid shape is silent; an invalid one is
 // not blamed on the component. A static branch beside it is still judged.
 describe("css — runtime values keep their shape", () => {
-	const valuesOf = (facts: ReturnType<typeof css.templateFacts>, prop: string): string[] => declaration(facts, prop).resolvedValues.map((item) => item.value);
+	const valuesOf = (facts: ReturnType<typeof css.templateFacts>, prop: string): string[] =>
+		declaration(facts, prop).resolvedValues.map((item) => item.value);
 
 	it("every leaf of a 3-deep ternary is checked: one invalid leaf fires", () => {
 		const { facts } = templateOf(`
@@ -538,6 +555,22 @@ const Box = styled.div\`
 `);
 
 		const resolution = declaration(facts, "background-color");
+		expect(resolution.resolvedValues).toEqual([]);
+		expect(resolution.unresolved).toEqual([]);
+	});
+
+	it("a dynamic prop beside a var-resolved theme value keeps its dynamic shape (no false grammar blame)", () => {
+		const { facts } = templateOf(`
+const base = { border: { size: 'var(--border-size)' } };
+const Box = styled.div<{ $edge: string }>\`
+  --border-size: 1px;
+  border: \${({ theme }) => theme.border.size} solid \${({ $edge }) => $edge};
+\`;
+`);
+
+		const resolution = declaration(facts, "border");
+		// The dynamic $edge contributes the placeholder "1"; the shape "1px solid 1" is
+		// NOT a valid color, but the branch is DYNAMIC → dropped, never blamed.
 		expect(resolution.resolvedValues).toEqual([]);
 		expect(resolution.unresolved).toEqual([]);
 	});
@@ -657,4 +690,3 @@ const Box = styled.div\`
 		expect(kinds).toContain("empty");
 	});
 });
-

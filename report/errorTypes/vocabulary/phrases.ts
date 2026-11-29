@@ -5,10 +5,16 @@
 // the ONE spelling the text and the picture read. Every field is read through
 // the shared field readers — a fact is plain data, never an `any`.
 
-import { RELATION } from "../../../entities/kinds";
-import { fieldOf, isObj, type FieldValue } from "../../../utils/field";
-import { stringField, stringListField, recordField, recordListField, booleanField } from "../../../utils/read-field";
-import { article } from "../../../utils/article";
+import { RELATION } from "@md-code/follow-architecture/entities/kinds";
+import { fieldOf, isObj, type FieldValue } from "@md-code/follow-architecture/utils/field";
+import {
+	stringField,
+	stringListField,
+	recordField,
+	recordListField,
+	booleanField,
+} from "@md-code/follow-architecture/utils/read-field";
+import { article } from "@md-code/follow-architecture/utils/article";
 
 const q = (s: FieldValue): string => (s == null ? "—" : `\`${s}\``);
 const list = (xs: readonly FieldValue[]): string => xs.map(q).join(", ");
@@ -38,7 +44,8 @@ const pluralize = (text: string): string => {
 // The export forms that read as a re-export of a whole module / a default.
 const exportFormText = (fact: FieldValue): string | null => {
 	const form = stringField(fact, "form");
-	if (form === "namespace") return `re-exports ${q(fieldOf(fact, "source"))} as ${q(stringListField(fact, "names")[0] ?? fieldOf(fact, "name"))}`;
+	if (form === "namespace")
+		return `re-exports ${q(fieldOf(fact, "source"))} as ${q(stringListField(fact, "names")[0] ?? fieldOf(fact, "name"))}`;
 	if (form === "star") return `re-exports ${q(fieldOf(fact, "source"))}`;
 	if (form === "default") return "is exported as its default";
 	if (form === "equals") return "is exported with `export =`";
@@ -78,8 +85,9 @@ const callText = (fact: FieldValue): string =>
 
 const mutateText = (fact: FieldValue): string => {
 	if (booleanField(fact, "onThis")) return `changes ${q(fieldOf(fact, "target"))} of its own file`;
-	const ownerRole = fieldOf(fact, "ownerRole");
-	if (ownerRole) return `changes ${q(fieldOf(fact, "target"))} of the ${q(ownerRole)} (${q(fieldOf(fact, "module"))})`;
+	const ownerEntity = fieldOf(fact, "ownerEntity");
+	if (ownerEntity)
+		return `changes ${q(fieldOf(fact, "target"))} of the ${q(ownerEntity)} (${q(fieldOf(fact, "module"))})`;
 	return `changes ${q(fieldOf(fact, "target"))} of ${q(fieldOf(fact, "module"))}`;
 };
 
@@ -89,8 +97,18 @@ const declareText = (fact: FieldValue): string => {
 	return "is declared here";
 };
 
-const importText = (fact: FieldValue): string =>
-	stringField(fact, "form") === "statement" ? `imports ${q(fieldOf(fact, "resolved"))}` : `requires ${q(fieldOf(fact, "source"))}`;
+// A named import names the SYMBOLS it takes (and the file that declares them):
+// `imports `codeEditor` of `packages/styles/themes/editor.ts``. A module-level
+// import keeps its one-word form.
+const importText = (fact: FieldValue): string => {
+	if (stringField(fact, "form") !== "statement") return `requires ${q(fieldOf(fact, "source"))}`;
+	const names = fieldOf(fact, "names");
+	const symbols = Array.isArray(names) ? names.filter((name) => typeof name === "string") : [];
+
+	return symbols.length
+		? `imports ${list(symbols)} of ${q(fieldOf(fact, "resolved"))}`
+		: `imports ${q(fieldOf(fact, "resolved"))}`;
+};
 
 const assignText = (fact: FieldValue): string => {
 	const method = fieldOf(fact, "method");
@@ -116,38 +134,40 @@ const factText = (fact: FieldValue): string => {
 	return `does a \`${kind}\` the architecture does not describe`;
 };
 
-const rolesSuffix = (roles: string[]): string => {
-	if (!roles.length) return "";
-	return roles.length === 1 ? ` (${roles[0]})` : ` (${roles.join(" / ")})`;
+const entitiesSuffix = (entities: string[]): string => {
+	if (!entities.length) return "";
+	return entities.length === 1 ? ` (${entities[0]})` : ` (${entities.join(" / ")})`;
 };
 
 const subjectText = (subject: FieldValue, file: string): string => {
-	const roleNames = stringListField(subject, "roles").filter(Boolean);
-	const roles = roleNames.map(q);
-	const rolesPart = rolesSuffix(roles);
+	const entityNames = stringListField(subject, "entities").filter(Boolean);
+	const entities = entityNames.map(q);
+	const entitiesPart = entitiesSuffix(entities);
 	if (!isObj(subject) || booleanField(subject, "scope")) {
-		return `the module scope of ${q(file)}${rolesPart}`;
+		return `the module scope of ${q(file)}${entitiesPart}`;
 	}
 	const pieces = stringListField(subject, "pieces").filter(Boolean).map(q);
-	if (!pieces.length) return `the module scope of ${q(file)}${rolesPart}`;
-	const who = roleNames.length === 1 ? ` (${article(roleNames[0])} ${q(roleNames[0])})` : rolesPart;
-	return `${pieces.join(", ")}${who || " (which no role describes)"}`;
+	if (!pieces.length) return `the module scope of ${q(file)}${entitiesPart}`;
+	const who = entityNames.length === 1 ? ` (${article(entityNames[0])} ${q(entityNames[0])})` : entitiesPart;
+	return `${pieces.join(", ")}${who || " (which no entity describes)"}`;
 };
 
 // WHY it is refused — a code from the engine, not a sentence.
 const whyText = (why: FieldValue): string => {
 	if (!isObj(why)) return "it is not allowed";
 	if (stringField(why, "code") === "silent") return "nothing in the architecture allows it";
-	const same = new Set(stringListField(why, "sameRoles"));
-	// A role the rule limits to the SAME feature instance says so: without the
-	// limit the sentence reads as "this role may not do it at all", which is the
+	const same = new Set(stringListField(why, "sameEntities"));
+	// An entity the rule limits to the SAME feature instance says so: without the
+	// limit the sentence reads as "this entity may not do it at all", which is the
 	// opposite of what the architecture declares.
-	const roles = stringListField(why, "roles").filter(Boolean).map((r) => (same.has(r) ? `${q(r)} in the same feature` : q(r)));
-	// The role DOES allow the call — what it refuses is the value handed over.
+	const entities = stringListField(why, "entities")
+		.filter(Boolean)
+		.map((r) => (same.has(r) ? `${q(r)} in the same feature` : q(r)));
+	// The entity DOES allow the call — what it refuses is the value handed over.
 	if (booleanField(why, "outward")) return "that value may not be handed to it";
-	if (!roles.length) return stringField(why, "code") === "nobody" ? "no code may do it" : "it is not allowed";
-	if (booleanField(why, "self")) return `only ${roles.join(", ")} may do it`;
-	return `only ${roles.join(", ")} may do it with ${q(fieldOf(why, "targetNode"))} code`;
+	if (!entities.length) return stringField(why, "code") === "nobody" ? "no code may do it" : "it is not allowed";
+	if (booleanField(why, "self")) return `only ${entities.join(", ")} may do it`;
+	return `only ${entities.join(", ")} may do it with ${q(fieldOf(why, "targetNode"))} code`;
 };
 
 // The one sentence a refused relation gets.

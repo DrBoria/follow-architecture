@@ -13,12 +13,12 @@
 // read from may also carry `arch` (a built model with compiled regexes), so the
 // scope is typed apart from the values.
 
-import { compilePattern } from "../utils/pattern";
-import * as configError from "../report/configErrors";
+import { compilePattern } from "@md-code/follow-architecture/utils/pattern";
+import * as configError from "@md-code/follow-architecture/report/configErrors";
 import { matchesLocation } from "./location";
-import { fieldOf, isObj, isList, isRecordValue, type FieldValue } from "../utils/field";
-import { readWhen } from "../utils/read-when";
-import { recordWithout } from "../utils/record";
+import { fieldOf, isObj, isList, isRecordValue, type FieldValue } from "@md-code/follow-architecture/utils/field";
+import { readWhen } from "@md-code/follow-architecture/utils/read-when";
+import { recordWithout } from "@md-code/follow-architecture/utils/record";
 import type { QueryFilter, QueryScope, ScopeValue } from "./architecture";
 
 // A record view of a value (never an array): used where a key would otherwise
@@ -28,9 +28,11 @@ const objOf = (v: FieldValue): { readonly [key: string]: FieldValue } | null => 
 
 // A plain-data record or an `arch`-carrying scope: anything object-shaped.
 type ScopeRecord = { readonly [key: string]: ScopeValue };
-const isScopeRecord = (scope: QueryScope): scope is ScopeRecord => scope !== null && scope !== undefined && typeof scope === "object" && !Array.isArray(scope);
+const isScopeRecord = (scope: QueryScope): scope is ScopeRecord =>
+	scope !== null && scope !== undefined && typeof scope === "object" && !Array.isArray(scope);
 
-const isArchLike = (v: ScopeValue): boolean => v != null && typeof v === "object" && !Array.isArray(v) && "nodes" in v && "codeRoles" in v;
+const isArchLike = (v: ScopeValue): boolean =>
+	v != null && typeof v === "object" && !Array.isArray(v) && "nodes" in v && "entities" in v;
 // A scope entry that is plain data (everything except `arch`).
 const isFieldValue = (v: ScopeValue): v is FieldValue => !isArchLike(v);
 
@@ -60,10 +62,32 @@ const COMPOSITION_OPS = new Set(["and", "or", "xor", "not"]);
 // Every operator the engine knows. A filter key that is not an operator is a
 // field of the item.
 const KNOWN_OPS = new Set([
-	"equals", "not", "lt", "lte", "gt", "gte", "in", "notIn",
-	"contains", "startsWith", "endsWith", "isSet", "matches",
-	"length", "at", "every", "any", "none", "where", "unique", "or", "and", "xor", "not",
-	"isNull", "isEmpty",
+	"equals",
+	"not",
+	"lt",
+	"lte",
+	"gt",
+	"gte",
+	"in",
+	"notIn",
+	"contains",
+	"startsWith",
+	"endsWith",
+	"isSet",
+	"matches",
+	"length",
+	"at",
+	"every",
+	"any",
+	"none",
+	"where",
+	"unique",
+	"or",
+	"and",
+	"xor",
+	"not",
+	"isNull",
+	"isEmpty",
 	"location",
 ]);
 
@@ -91,6 +115,21 @@ const emptyOf = (value: FieldValue): boolean => {
 // Read ONE field off an item, the way `item?.[key]` would: a list answers
 // `length` and its numeric indices, an object answers its keys, anything else
 // answers nothing.
+// A PIECE is judged at the file it lives in for the PLACE question too, but only for
+// the part of the place the piece does not carry itself: a candidate's place has the
+// path, the piece and `nested`, and no `fileName` — so a filter like
+// `location.fileName` answered "not index" for every piece of an `index.ts` (and once
+// a piece could read its file's `imports`, every barrel rule fired on every piece).
+// The file's place supplies `fileName`/`node`; the piece's own keys win, so
+// `piece: { isNull: true }` still means "declared at module scope".
+const locatedSubject = (value: FieldValue): FieldValue => {
+	if (!isObj(value) || !isObj(value.file)) return value;
+	const own = isObj(value.location) ? value.location : {};
+	const at = isObj(value.file.location) ? value.file.location : {};
+
+	return Object.assign({}, value, { location: Object.assign({}, at, own) });
+};
+
 const readField = (item: FieldValue, key: string): FieldValue => {
 	if (isList(item)) {
 		if (key === "length") return item.length;
@@ -158,7 +197,7 @@ const scalarHandlers: Record<string, ScalarHandler> = {
 	},
 	matches: (v, e, s) => typeof v === "string" && globRe(resolveValue(e, s)).test(v),
 	// The place question is answered in ONE module (`entities/location`).
-	location: (v, e, s) => matchesLocation(v, resolveValue(e, s), s, (loc, filter) => matchFilter(loc, filter, s)),
+	location: (v, e, s) => matchesLocation(locatedSubject(v), resolveValue(e, s), s, (loc, filter) => matchFilter(loc, filter, s)),
 	// Scalar-level OR: passes when ANY sub-filter matches the value.
 	or: (v, e, s) => {
 		const x = resolveValue(e, s);
@@ -206,7 +245,8 @@ const hitOf = <T extends FieldValue>(list: readonly T[], sub: FieldValue, scope:
 };
 
 // `Array.prototype.at` semantics: `-1` is the last element, `-2` the one before.
-const elementAt = (list: readonly FieldValue[], index: number): FieldValue => (index < 0 ? list[list.length + index] : list[index]);
+const elementAt = (list: readonly FieldValue[], index: number): FieldValue =>
+	index < 0 ? list[list.length + index] : list[index];
 
 // The `at` entry's element filter: everything except the `index` key — the
 // shared record-minus-keys walk.
@@ -257,6 +297,28 @@ const matchList = (list: readonly FieldValue[], op: string, expected: FieldValue
 
 // --- Filter evaluation ------------------------------------------------------
 
+// A PIECE has no `imports`/`exports` OF ITS OWN: those facts belong to the file it
+// lives in, which every candidate carries as `file` (`facts-record` hands the file's
+// facts to each of its pieces). A law about what a piece BRINGS IN — the provider it
+// mounts — or sends out asks the file, so these two keys fall back to `item.file`;
+// every other field stays the piece's own (`kind`, `name`, `calls`, …).
+const FILE_KEYS = new Set(["imports", "exports"]);
+// …unless the asker says it is asking about the PIECE and nothing else
+// (`pieceOnly`): a rule check must not turn a file-wide law into one finding per
+// declaration the file contains, and entity classification asks every piece about
+// itself — the `const` beside a mount is not the mount, a comment inside a barrel
+// is not the barrel. The MODULE is a subject of its own (`classify.ts` asks the
+// file's facts), and there `imports`/`exports` are its own. The explicit
+// `{ file: { imports: … } }` spelling reads `item.file` directly and therefore still
+// answers for a piece — the opt-in, never the default.
+const fileFactOf = (item: FieldValue, key: string, scope: QueryScope): FieldValue => {
+	if (!FILE_KEYS.has(key) || !isObj(item)) return undefined;
+	if (isObj(scope) && scope.pieceOnly === true) return undefined;
+	const file = item.file;
+
+	return isObj(file) ? file[key] : undefined;
+};
+
 // One entry of a filter: an operator, or a field of the item.
 const matchEntry = (item: FieldValue, key: string, expected: FieldValue, scope: QueryScope): boolean => {
 	const isOp = KNOWN_OPS.has(key);
@@ -266,6 +328,7 @@ const matchEntry = (item: FieldValue, key: string, expected: FieldValue, scope: 
 	// Field access: the expected value is itself a filter on the field. A key
 	// with dots is a path into a nested fact.
 	let fieldValue = value;
+	if (fieldValue === undefined) fieldValue = fileFactOf(item, key, scope);
 	if (fieldValue === undefined && key.includes(".")) fieldValue = fieldOf(item, key);
 	return matchFilter(fieldValue, expected, scope);
 };
@@ -283,7 +346,8 @@ const matchFilter = (item: FieldValue, filter: QueryFilter, scope: QueryScope): 
 
 // `matches` — single filter against a value. When no explicit scope is given,
 // the value itself is the scope, so `$refs` resolve against the item.
-const matches = (value: FieldValue, filter: QueryFilter, scope: QueryScope | null = null): boolean => matchFilter(value, filter, scope ?? value);
+const matches = (value: FieldValue, filter: QueryFilter, scope: QueryScope | null = null): boolean =>
+	matchFilter(value, filter, scope ?? value);
 
 // `passes` — AND-list of filters, all must pass against the same value.
 const passes = (value: FieldValue, filters: QueryFilter, scope: QueryScope = null): boolean => {

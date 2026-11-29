@@ -1,8 +1,8 @@
 import React, { type ReactNode } from "react";
 import styled from "styled-components";
 import { Badge } from "./ui";
-import { navigate } from "../utils/router";
-import type { OverviewData } from "../../../../entities/overview-data";
+import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
+import type { OverviewData } from "@md-code/follow-architecture/entities/overview/data";
 
 const Header = styled.header`
 	border-bottom: 1px solid ${(p) => p.theme.color.border};
@@ -44,7 +44,9 @@ const Tab = styled.button<{ $active?: boolean }>`
 	display: flex;
 	align-items: center;
 	gap: 7px;
-	&:hover { color: ${(p) => p.theme.color.text}; }
+	&:hover {
+		color: ${(p) => p.theme.color.text};
+	}
 `;
 
 const Counter = styled.span<{ $alert?: boolean }>`
@@ -72,17 +74,25 @@ const Body = styled.main`
 const TABS = [
 	{ id: "summary", label: "Overview" },
 	{ id: "tree", label: "Nodes" },
-	{ id: "graph", label: "Code Roles" },
-	{ id: "invariants", label: "Invariants" },
+	{ id: "graph", label: "Entities" },
+	{ id: "rules", label: "Rules" },
 	{ id: "findings", label: "Findings" },
 ];
 
-export const Shell = ({ data, tab, children }: { data: OverviewData; tab: string; children: ReactNode }): React.JSX.Element => {
+export const Shell = ({
+	data,
+	tab,
+	children,
+}: {
+	data: OverviewData;
+	tab: string;
+	children: ReactNode;
+}): React.JSX.Element => {
 	const { meta, stats } = data;
 	const counters: Record<string, number> = {
 		tree: stats.nodes,
-		graph: stats.roles,
-		invariants: stats.invariants,
+		graph: stats.entities,
+		rules: stats.rules,
 		findings: stats.findings,
 	};
 

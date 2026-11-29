@@ -1,8 +1,8 @@
 import React, { useState } from "react";
 import styled from "styled-components";
 import { Badge, CategoryBadge, Mono, Panel, Subtle } from "./ui";
-import { categoryColor } from "../theme";
-import type { EnrichedFinding, Boundary } from "../../../../entities/enriched-finding";
+import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
+import type { EnrichedFinding, Boundary } from "@md-code/follow-architecture/entities/overview/finding";
 
 const Head = styled.div`
 	display: flex;
@@ -29,7 +29,9 @@ const Location = styled.button`
 	font-family: ${(p) => p.theme.font.mono};
 	font-size: 11.5px;
 	cursor: pointer;
-	&:hover { border-color: ${(p) => p.theme.color.borderStrong}; }
+	&:hover {
+		border-color: ${(p) => p.theme.color.borderStrong};
+	}
 `;
 
 const Block = styled.div<{ $bg?: string; $border?: string }>`
@@ -105,8 +107,8 @@ export const FindingCard = ({ finding }: { finding: EnrichedFinding & { fix?: st
 
 			<div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 10 }}>
 				{finding.ownerNode ? <Badge color="#6ea8fe">node {finding.ownerNode}</Badge> : null}
-				{finding.role ? <Badge color="#b48ef0">role {finding.role}</Badge> : null}
-				{finding.invariant ? <Badge color="#56c8a8">invariant {finding.invariant}</Badge> : null}
+				{finding.entity ? <Badge color="#b48ef0">entity {finding.entity}</Badge> : null}
+				{finding.ruleId ? <Badge color="#56c8a8">rule {finding.ruleId}</Badge> : null}
 				<Badge>{finding.rule}</Badge>
 			</div>
 

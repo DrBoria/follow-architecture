@@ -1,6 +1,6 @@
 "use strict";
 
-// The role screen's styled pieces: the two-column layout, the role list, the
+// The entity screen's styled pieces: the two-column layout, the entity list, the
 // kind filter buttons (tinted with the arrow colour they filter), and the
 // dashboard that spans the page under the panes.
 
@@ -16,7 +16,9 @@ const Layout = styled.div`
 	align-items: start;
 	width: 100%;
 	min-width: 0;
-	@media (max-width: 820px) { grid-template-columns: minmax(0, 1fr); }
+	@media (max-width: 820px) {
+		grid-template-columns: minmax(0, 1fr);
+	}
 `;
 
 // One grid cell that cannot grow past its column.
@@ -29,7 +31,7 @@ const Cell = styled.div`
 `;
 
 // The dashboard sits UNDER the two panes and spans the page: its cards are the
-// role's own answers, not a sidebar.
+// entity's own answers, not a sidebar.
 const Dash = styled.section`
 	display: grid;
 	gap: 12px;
@@ -46,13 +48,15 @@ const DashHead = styled.header`
 	min-width: 0;
 `;
 
-const RoleRow = styled.div<{ $active?: boolean }>`
+const EntityRow = styled.div<{ $active?: boolean }>`
 	padding: 7px 9px;
 	border-radius: ${(p) => p.theme.radius.sm};
 	cursor: pointer;
 	border: 1px solid ${(p) => (p.$active ? "#6ea8fe88" : "transparent")};
 	background: ${(p) => (p.$active ? "rgba(110,168,254,0.12)" : "transparent")};
-	&:hover { background: rgba(255, 255, 255, 0.04); }
+	&:hover {
+		background: rgba(255, 255, 255, 0.04);
+	}
 `;
 
 const Scroll = styled.div`
@@ -60,7 +64,7 @@ const Scroll = styled.div`
 	overflow: auto;
 	display: grid;
 	gap: 2px;
-	/* On a large screen the list gets the room the page has: the roles are the
+	/* On a large screen the list gets the room the page has: the entities are the
 	   navigation, and a 300px window over them is a scrollbar for nothing. */
 	@media (min-width: 1200px) {
 		max-height: 620px;
@@ -90,7 +94,10 @@ const KindButton = styled.button<{ $active?: boolean; $color?: string }>`
 	color: ${(p) => p.$color ?? p.theme.color.text};
 	background: ${(p) => (p.$active ? `${p.$color}2e` : `${p.$color}14`)};
 	border: 1px solid ${(p) => (p.$active ? `${p.$color}cc` : `${p.$color}55`)};
-	&:hover { border-color: ${(p) => p.$color}; background: ${(p) => `${p.$color}24`}; }
+	&:hover {
+		border-color: ${(p) => p.$color};
+		background: ${(p) => `${p.$color}24`};
+	}
 `;
 
-export { Layout, Cell, Dash, DashHead, RoleRow, Scroll, Bar, KindButton };
+export { Layout, Cell, Dash, DashHead, EntityRow, Scroll, Bar, KindButton };

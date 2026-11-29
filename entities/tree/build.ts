@@ -1,12 +1,22 @@
 "use strict";
 
-// Nodes → path variants (one per parent) + the role homes they imply.
+// Nodes → path variants (one per parent) + the entity homes they imply.
 
-import { nodePrefixRe, compileChild, rolesOf } from "../../nodes/children";
-import { SCHEMA } from "../schema";
-import { keyedDefs } from "../../utils/keyed";
-import * as configError from "../../report/configErrors";
-import type { ArchChild, ArchNode, ArchNodes, ArchVariant, ArchClaim, RawNode, RawNodes, RoleHome } from "../architecture";
+import { nodePrefixRe, compileChild, entitiesOf } from "@md-code/follow-architecture/nodes/children";
+import { SCHEMA } from "@md-code/follow-architecture/entities/schema";
+import { keyedDefs } from "@md-code/follow-architecture/utils/keyed";
+import { primaryPlace } from "@md-code/follow-architecture/utils/aliases";
+import * as configError from "@md-code/follow-architecture/report/configErrors";
+import type {
+	ArchChild,
+	ArchNode,
+	ArchNodes,
+	ArchVariant,
+	ArchClaim,
+	RawNode,
+	RawNodes,
+	EntityHome,
+} from "@md-code/follow-architecture/entities/architecture";
 
 // A regex that never matches — the placeholder `re` of a node before its path is
 // resolved. Overwritten in the same pass that computes the real one.
@@ -18,21 +28,40 @@ const parentsOf = (parent: string | string[] | null | undefined): (string | null
 	return parent ? [parent] : [null];
 };
 
+type Aliases = Record<string, string>;
+
+// A node's `name` is a segment under its parent — unless it is an ALIAS
+// SPECIFIER: `@md-code/sections` names the package's own folder, so the node
+// sits there whatever its parent's path is (the parent still says where it sits
+// in the tree, and other nodes still address it by slug).
+const aliasedName = (name: string, aliases: Aliases): string => {
+	if (!String(name).startsWith("@")) return name;
+	const place = primaryPlace(aliases, name);
+	if (place == null) throw configError.unknownAlias({ specifier: name, known: Object.keys(aliases ?? {}) });
+
+	return place;
+};
+
 type PathBearing = Pick<RawNode, "parent" | "name">;
-const variantsOf = (n: PathBearing, parentPaths: Record<string, string>): ArchVariant[] =>
-	parentsOf(n.parent).map((p) => {
+const variantsOf = (n: PathBearing, parentPaths: Record<string, string>, aliases: Aliases = {}): ArchVariant[] => {
+	const name = aliasedName(n.name, aliases);
+
+	return parentsOf(n.parent).map((p) => {
 		const base = p == null ? null : parentPaths[p];
-		const path = base == null || base === "." ? n.name : `${base}/${n.name}`;
+		// An aliased name is a repo path already; the parent does not prefix it.
+		const path =
+			name !== n.name || base == null || base === "." ? name : `${base}/${name}`;
 		const { re, names, literalLen, isFile } = nodePrefixRe(path);
 		return { path, re, names, literalLen, isFile };
 	});
+};
 
 const NODE_KEYS = new Set(SCHEMA.node);
 
 const make = (n: RawNode): ArchNode => {
 	for (const key of Object.keys(n)) {
 		if (NODE_KEYS.has(key)) continue;
-		throw configError.unknownNodeKey({ node: n.slug, key, allowed: SCHEMA.node });
+		throw configError.unknownNodeKey({ node: n.slug, key });
 	}
 	return {
 		slug: n.slug ?? "",
@@ -40,8 +69,8 @@ const make = (n: RawNode): ArchNode => {
 		parent: n.parent,
 		parents: parentsOf(n.parent),
 		children: (n.children ?? []).map(compileChild),
-		// `role:` on the node itself = the whole folder is that code (its `**`).
-		roles: rolesOf(n),
+		// `entity:` on the node itself = the whole folder is that code (its `**`).
+		entities: entitiesOf(n),
 		report: n.report,
 		variants: [],
 		path: "",
@@ -55,9 +84,11 @@ const make = (n: RawNode): ArchNode => {
 
 // The list-or-map walk is the shared `keyedDefs` core; a node def is what the
 // tree validates afterwards.
-const listOf = (nodes: RawNodes | null | undefined): RawNode[] => keyedDefs(nodes).filter((n): n is RawNode => n != null);
+const listOf = (nodes: RawNodes | null | undefined): RawNode[] =>
+	keyedDefs(nodes).filter((n): n is RawNode => n != null);
 
-const indexBySlug = (all: ArchNode[]): Record<string, ArchNode> => Object.fromEntries(all.map((n): [string, ArchNode] => [n.slug, n]));
+const indexBySlug = (all: ArchNode[]): Record<string, ArchNode> =>
+	Object.fromEntries(all.map((n): [string, ArchNode] => [n.slug, n]));
 
 const validateParents = (all: ArchNode[], bySlug: Record<string, ArchNode>): void => {
 	for (const n of all) {
@@ -68,17 +99,48 @@ const validateParents = (all: ArchNode[], bySlug: Record<string, ArchNode>): voi
 };
 
 // Resolve every node's path variants (one per declared parent).
-const resolveVariants = (all: ArchNode[], bySlug: Record<string, ArchNode>): void => {
+const resolveVariants = (all: ArchNode[], bySlug: Record<string, ArchNode>, aliases: Aliases): void => {
 	const resolvedPath: Record<string, string> = {};
 	const resolvePath = (n: ArchNode): string => {
 		if (resolvedPath[n.slug] != null) return resolvedPath[n.slug];
 		const parentPaths: Record<string, string> = {};
 		for (const p of n.parents) if (p != null) parentPaths[p] = resolvePath(bySlug[p]);
-		n.variants = variantsOf(n, parentPaths);
+		n.variants = variantsOf(n, parentPaths, aliases);
 		resolvedPath[n.slug] = n.variants[0].path;
 		return resolvedPath[n.slug];
 	};
 	for (const n of all) resolvePath(n);
+};
+
+// A child named by an alias specifier names a PLACE, written as a path relative
+// to the node's own folder: `@md/styles` inside `packages` IS the child
+// `styles`, and `@md-code/components/*` is one child matching any public source
+// of that package. A place outside the node is not a child of it at all.
+const aliasChildName = (name: string, nodePath: string, aliases: Aliases, node: string): string => {
+	if (!String(name).startsWith("@")) return name;
+	const place = primaryPlace(aliases, name);
+	if (place == null) throw configError.unknownAlias({ specifier: name, known: Object.keys(aliases ?? {}) });
+	if (place === nodePath) {
+		throw configError.aliasOutsideNode({ node, child: name, place });
+	}
+	if (!place.startsWith(`${nodePath}/`)) throw configError.aliasOutsideNode({ node, child: name, place });
+
+	return place.slice(nodePath.length + 1);
+};
+
+// Alias children are compiled here, where the node's own path is known.
+const resolveAliasChildren = (all: ArchNode[], aliases: Aliases): void => {
+	for (const n of all) {
+		for (const child of n.children) {
+			const name = child.name ?? "";
+			if (!name.startsWith("@")) continue;
+			const compiled = compileChild(aliasChildName(name, n.variants[0].path, aliases, n.slug));
+			child.name = compiled.name;
+			child.re = compiled.re;
+			child.captures = compiled.captures;
+			child.folder = compiled.folder;
+		}
+	}
 };
 
 // `{ node: slug }` children borrow the referenced node's own name template.
@@ -93,18 +155,18 @@ const resolveNodeChildren = (all: ArchNode[], bySlug: Record<string, ArchNode>):
 			child.captures = compiled.captures;
 			child.name = target.name;
 			child.folder = compiled.folder;
-			if (!child.roles?.length) child.roles = target.roles ?? [];
+			if (!child.entities?.length) child.entities = target.entities ?? [];
 		}
 	}
 };
 
-// A node's `role:` covers any child that names no role of its own.
-const propagateRoles = (all: ArchNode[]): void => {
+// A node's `entity:` covers any child that names no entity of its own.
+const propagateEntities = (all: ArchNode[]): void => {
 	for (const n of all) {
-		if (!n.roles?.length) continue;
+		if (!n.entities?.length) continue;
 		for (const c of n.children) {
-			if (c.nodeSlug || c.roles?.length) continue;
-			c.roles = n.roles;
+			if (c.nodeSlug || c.entities?.length) continue;
+			c.entities = n.entities;
 		}
 	}
 };
@@ -122,42 +184,59 @@ const assignPrimary = (all: ArchNode[]): void => {
 	}
 };
 
-// The role homes: a node that declares `role:` IS that code.
-const addHome = (roleHomes: Record<string, RoleHome[]>, role: string, template: string, nodeSlug: string | null): void => {
-	const list = (roleHomes[role] ??= []);
+// The entity homes: a node that declares `entity:` IS that code.
+const addHome = (
+	entityHomes: Record<string, EntityHome[]>,
+	entity: string,
+	template: string,
+	nodeSlug: string | null,
+): void => {
+	const list = (entityHomes[entity] ??= []);
 	if (!list.some((h) => h.template === template)) list.push({ template, node: nodeSlug });
 };
 
 const ownHomeTemplate = (v: ArchVariant): string => (v.isFile ? v.path : `${v.path === "." ? "" : `${v.path}/`}**`);
 
-const variantBasePath = (v: ArchVariant, child: ArchChild): string => (v.path === "." ? child.name ?? "" : `${v.path}/${child.name}`);
+const variantBasePath = (v: ArchVariant, child: ArchChild): string =>
+	v.path === "." ? (child.name ?? "") : `${v.path}/${child.name}`;
 
-const childBases = (n: ArchNode, child: ArchChild, bySlug: Record<string, ArchNode>): { path: string; node: string | null }[] => {
-	if (child.nodeSlug) return (bySlug[child.nodeSlug]?.variants ?? []).map((v) => ({ path: v.path, node: child.nodeSlug }));
+const childBases = (
+	n: ArchNode,
+	child: ArchChild,
+	bySlug: Record<string, ArchNode>,
+): { path: string; node: string | null }[] => {
+	if (child.nodeSlug)
+		return (bySlug[child.nodeSlug]?.variants ?? []).map((v) => ({ path: v.path, node: child.nodeSlug }));
 	return n.variants.map((v) => ({ path: variantBasePath(v, child), node: n.slug }));
 };
 
-const addChildHomes = (roleHomes: Record<string, RoleHome[]>, n: ArchNode, child: ArchChild, bySlug: Record<string, ArchNode>): void => {
+const addChildHomes = (
+	entityHomes: Record<string, EntityHome[]>,
+	n: ArchNode,
+	child: ArchChild,
+	bySlug: Record<string, ArchNode>,
+): void => {
 	for (const base of childBases(n, child, bySlug)) {
 		// A folder child owns everything below it; a file child only itself.
 		const template = child.folder ? `${base.path}/**` : base.path;
-		for (const role of child.roles) addHome(roleHomes, role, template, base.node);
+		for (const entity of child.entities) addHome(entityHomes, entity, template, base.node);
 	}
 };
 
-const buildRoleHomes = (all: ArchNode[], bySlug: Record<string, ArchNode>): Record<string, RoleHome[]> => {
-	const roleHomes: Record<string, RoleHome[]> = {};
+const buildEntityHomes = (all: ArchNode[], bySlug: Record<string, ArchNode>): Record<string, EntityHome[]> => {
+	const entityHomes: Record<string, EntityHome[]> = {};
 	for (const n of all) {
-		if (!n.roles?.length) continue;
-		for (const v of n.variants) for (const role of n.roles) addHome(roleHomes, role, ownHomeTemplate(v), n.slug);
+		if (!n.entities?.length) continue;
+		for (const v of n.variants)
+			for (const entity of n.entities) addHome(entityHomes, entity, ownHomeTemplate(v), n.slug);
 	}
 	for (const n of all) {
 		for (const child of n.children) {
-			if (!child.roles?.length) continue;
-			addChildHomes(roleHomes, n, child, bySlug);
+			if (!child.entities?.length) continue;
+			addChildHomes(entityHomes, n, child, bySlug);
 		}
 	}
-	return roleHomes;
+	return entityHomes;
 };
 
 // The literal (fixed) folder-child names a parent declares — the values a
@@ -178,7 +257,7 @@ const findFuzzyRoot = (n: ArchNode, bySlug: Record<string, ArchNode>): ArchNode 
 	const seen = new Set<string>();
 	while (cur && !seen.has(cur.slug)) {
 		seen.add(cur.slug);
-		const parent: ArchNode | null = cur.parents[0] ? bySlug[cur.parents[0]] ?? null : null;
+		const parent: ArchNode | null = cur.parents[0] ? (bySlug[cur.parents[0]] ?? null) : null;
 		if (/\{[^}]+\}/.test(cur.name) && parent && !/\{[^}]+\}/.test(parent.name)) return cur;
 		cur = parent;
 	}
@@ -207,22 +286,29 @@ const applyClaims = (all: ArchNode[], bySlug: Record<string, ArchNode>): void =>
 		if (!values.length) continue;
 		const index = fuzzyRoot.name.split("/").findIndex((seg) => /^\{[^}]+\}$/.test(seg));
 		if (index < 0) continue;
-		applyClaimsToSharers(all, fuzzyRoot, index, values.map((value) => ({ index, value })));
+		applyClaimsToSharers(
+			all,
+			fuzzyRoot,
+			index,
+			values.map((value) => ({ index, value })),
+		);
 	}
 };
 
-const buildTree = (nodes: RawNodes | null | undefined): ArchNodes => {
+const buildTree = (nodes: RawNodes | null | undefined, aliases: Aliases = {}): ArchNodes => {
 	const all = listOf(nodes).map(make);
 	const bySlug = indexBySlug(all);
 	validateParents(all, bySlug);
-	resolveVariants(all, bySlug);
+	resolveVariants(all, bySlug, aliases);
+	// A child's alias place is written relative to the node's own path.
+	resolveAliasChildren(all, aliases);
 	resolveNodeChildren(all, bySlug);
-	propagateRoles(all);
+	propagateEntities(all);
 	assignPrimary(all);
-	const roleHomes = buildRoleHomes(all, bySlug);
+	const entityHomes = buildEntityHomes(all, bySlug);
 	applyClaims(all, bySlug);
 	const roots = all.filter((n) => !n.parents[0]);
-	return { all, bySlug, roots, roleHomes };
+	return { all, bySlug, roots, entityHomes };
 };
 
 export { buildTree, variantsOf };

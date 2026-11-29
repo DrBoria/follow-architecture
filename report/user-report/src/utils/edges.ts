@@ -1,9 +1,9 @@
-import { distinctFlat } from "../../../../utils/distinct";
-import { countBy } from "../../../../utils/count";
-import type { AccessEdge } from "../../../../entities/access-graph";
+import { distinctFlat } from "@md-code/follow-architecture/utils/distinct";
+import { countBy } from "@md-code/follow-architecture/utils/count";
+import type { AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
 
 // Kind helpers shared by the screens. An edge carries its action kinds as
-// `kinds` (with a single legacy `kind` fallback); both the Code Roles screen and
+// `kinds` (with a single legacy `kind` fallback); both the Entities screen and
 // the Declared-architecture screen need the distinct kinds, their counts, and
 // the edges filtered by one kind — the same three readings, written once.
 
@@ -17,7 +17,9 @@ export const edgeKinds = (edges: readonly AccessEdge[]): string[] => distinctFla
 // the rows straight in would key every entry by `undefined` and read 0.
 export const edgeKindCounts = (edges: readonly AccessEdge[]): Map<string, number> => {
 	const pairs = edges.flatMap((e) => kindsOfEdge(e).map((k) => ({ k })));
-	return new Map(countBy(pairs, (p) => p.k).map((c) => [c.key, c.count] as [string, number]));
+	const counts = new Map<string, number>();
+	for (const row of countBy(pairs, (p) => p.k)) counts.set(row.key, row.count);
+	return counts;
 };
 
 // The edges limited to one kind; `"all"` keeps every edge.

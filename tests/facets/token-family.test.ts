@@ -31,34 +31,36 @@ nodes:
     name: .
     children: ["**"]
 
-invariants:
+rules:
   - id: token-family
     infer:
-      - css:
-          templates:
-            any:
-              declarations:
-                any:
-                  prop: { in: [color, fill, stroke] }
-                  reads:
-                    any:
-                      text:
-                        contains: "theme.colors."
-                        not: { endsWith: "Content" }
+      - framework:
+          css:
+            templates:
+              any:
+                declarations:
+                  any:
+                    prop: { in: [color, fill, stroke] }
+                    reads:
+                      any:
+                        text:
+                          contains: "theme.colors."
+                          not: { endsWith: "Content" }
         report:
           code: rewrite
           description: "glyphs painted with a surface colour"
-      - css:
-          templates:
-            any:
-              declarations:
-                any:
-                  prop: { notIn: [color, fill, stroke] }
-                  reads:
-                    any:
-                      text:
-                        contains: "theme.colors."
-                        endsWith: "Content"
+      - framework:
+          css:
+            templates:
+              any:
+                declarations:
+                  any:
+                    prop: { notIn: [color, fill, stroke] }
+                    reads:
+                      any:
+                        text:
+                          contains: "theme.colors."
+                          endsWith: "Content"
         report:
           code: rewrite
           description: "a surface painted with a content colour"
