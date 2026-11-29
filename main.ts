@@ -440,8 +440,9 @@ const main = (argv: string[]): number => {
 	// architecture (which describes code, not how to find it).
 	const exts = [...new Set([...DEFAULT_EXTS, ...(args.ext ?? [])])];
 	const ignoreDirs = [...new Set([...DEFAULT_IGNORE_DIRS, ...(args.ignoreDir ?? [])])];
-	// Repo-relative paths the tool does not read at all — the apps, the platform
-	// packages and the tooling outside the contract — extended by `--ignore`.
+	// Repo-relative paths a REPOSITORY declares out of scope: `--ignore` only. The
+	// tool ships none (`IGNORE_PATHS` is empty) — an `apps/`, a `scripts/` or a
+	// `.js` rule of one monorepo must not hide a consumer's code.
 	const ignoreGlobs = [...new Set([...DEFAULT_IGNORE_PATHS, ...(args.ignore ?? [])])];
 	// ONE walk: the scan list, the repo file list and the ts-morph project are the
 	// same set of files. `references` asks who uses a name ACROSS files.

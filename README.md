@@ -134,7 +134,7 @@ follow-architecture [--config <path>] [--cwd <dir>] [--ext <.ext>]... [--ignore 
 There is no `--roots`: the scan starts at the repo root (or `--cwd`); `--ignore`,
 `--ignore-dir` and `--ext` narrow what is walked, and `--files` narrows what is
 checked. A flag that takes a value consumes the next argument; `--overview` alone
-takes none. The scan scope is the TOOL's, never the YAML's.
+takes none. The scan scope is never the YAML's — see [Scan scope](#scan-scope).
 
 ### Exit codes
 
@@ -173,6 +173,36 @@ when the same directory is reachable under a symlinked spelling.
 (`architecture.yaml`, `architecture.yml`, `architecture.json`) — the same file the
 ESLint rule reads through its `config` option, and which file was loaded is visible
 in the report and in every finding.
+
+### Scan scope
+
+The tool ships the scope every repository shares, and nothing else:
+
+| What | Where it comes from |
+| --- | --- |
+| Folders never entered — `node_modules`, `.git`, `dist`, `out`, `build`, `coverage`, `reports`, `.turbo`, … | `IGNORE_DIRS` in `ignore.ts`, the tool's own list |
+| Repo-relative paths not read (`IGNORE_PATHS` in `ignore.ts`) | **empty** — the apps, the tooling scripts and every JS file are a repository's decision, not the tool's |
+
+`IGNORE_PATHS` used to carry the scope of this package's own monorepo (the apps,
+the deployable platform packages, `scripts/**`, `**/*.js`). A published tool that
+ships that list hides an `apps/` folder, a `scripts/` folder and every `.js` file in
+every consumer that happens to use the same names — code nobody asked it to skip.
+It is empty now: a repository states its own scope once, in its ESLint config, and
+both callers read it — the rule's `ignores` option and the CLI's `--ignore` flags.
+Both ADD to the defaults, so the tool's universals still apply.
+
+This repository (md-starter) keeps its list in one file and reads it twice:
+
+```sh
+# The scope the products pass hands to the rule AND the flags this prints come
+# from the same constant: `MD_STARTER_IGNORE` in `md-starter-scope.mjs`.
+node scripts/fa-ignore.mjs   # --ignore apps/** --ignore packages/api/** …
+pnpm architecture            # the CLI run, with exactly those flags
+```
+
+A consumer with no CLI run of its own states the same list in `ignores` in its
+ESLint config; a consumer with both does what md-starter does. There is never a
+second copy to drift: one list, two callers.
 
 ## `architecture.yaml`
 
@@ -1253,7 +1283,7 @@ underlines, on the line the violation starts at.
 | `similarity` | `number` | `0.6` | Threshold for the "similar file" facts |
 | `barrelDepth` | `integer ≥ 1` | `8` | How many barrels a name may pass through before the name stays on the module |
 | `ignoreDirs` | `string[]` | the tool's list | Folder names not entered, added to `node_modules`, `.git`, `dist`, `reports`, `.turbo`, … |
-| `ignores` | `string[]` | — | Repo-relative file globs skipped, added to the tool's list |
+| `ignores` | `string[]` | `[]` | Repo-relative file globs skipped — the repository's own scope, added to the (empty) default |
 | `exportPath` | `string \| false` | `reports/architecture-overview.html` | Where the rule writes its HTML overview; `false` turns it off |
 | `indexPath` | `string \| false` | `.turbo/md-code/file-index.jsonl` | The shared file index; `false` turns the index gate off |
 | `usage` | `"checker" \| "index"` | `checker` | Who answers `references` |
@@ -1266,15 +1296,16 @@ directory), which is the only value that is right both in an editor that starts 
 ESLint server in a package directory and in a root-level CLI run. The schema rejects
 unknown option keys.
 
-**What is linted.** The same two default lists the CLI uses — `IGNORE_DIRS` and
-`IGNORE_PATHS` from `ignore.ts` (published as `@md-code/follow-architecture/ignore.js`) —
-plus `ignoreDirs` / `ignores`, then `include` narrowing. Both lists are additive, and
-neither is private to this tool: `@md-code/config/eslint` spreads `IGNORE_PATHS` into
-its global `ignores`, which is why a lint run and a scan run skip the same files. They
-name what they skip (`apps/**`, `packages/api/**`, `scripts/**`, `**/*.js`, …) and say
-nothing about tests, so this package's own tests are in the lint area like any other
-file — a test that breaks a law the architecture describes is reported, and the
-user-report source and `tests/cli/` are named in `ignore.ts` as deliberately kept.
+**What is linted.** The tool's universal defaults — the `IGNORE_DIRS` list from
+`ignore.ts` (published as `@md-code/follow-architecture/ignore.js`): installed
+dependencies and generated output, the same in every repository — plus this
+repository's own `ignoreDirs` / `ignores`, then `include` narrowing. The path list
+`IGNORE_PATHS` ships **empty** (see [Scan scope](#scan-scope)): a repository states
+its own scope once, in `ignores` here and in the CLI's `--ignore` flags, and both
+read the same constant. `@md-code/config/eslint` no longer spreads a scope of ours
+into its global `ignores`. Nothing here says a word about tests, so this package's
+own tests are in the lint area like any other file — a test that breaks a law the
+architecture describes is reported.
 
 **What the editor shows.** One diagnostic per finding: the finding's message, then
 `How to fix:` and the named repairs when the decision maker has any. Findings from a

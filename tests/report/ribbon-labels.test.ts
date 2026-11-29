@@ -91,9 +91,10 @@ describe("the report's graph: one pill per kind, not per arrow", () => {
 	it("never repeats a pill for the same box and kind", () => {
 		const ids = pills(render(scene()));
 		expect(ids.length).toBe(new Set(ids).size);
-		// Six arrows → two pills on `atom` + one per target (five `typeImport` in,
-		// one `import` in).
-		expect(ids).toHaveLength(8);
+		// Six arrows, but two KINDS — and the numbers are the selected box's own:
+		// `atom` wears one pill per kind and its targets stay bare (the section's
+		// `boxPillsOf` says so, and its counts are rows inside the box).
+		expect(ids).toEqual(["atom|import", "atom|typeImport"]);
 	});
 });
 

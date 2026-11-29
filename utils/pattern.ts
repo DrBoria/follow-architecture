@@ -8,8 +8,8 @@ import { IGNORE_DIRS, IGNORE_PATHS } from "@md-code/follow-architecture/ignore";
 // because the ESLint rule skips exactly the same folders; a repo may add more
 // via `ignoreDirs`.
 const DEFAULT_IGNORE_DIRS = IGNORE_DIRS;
-// Repo-relative paths that are outside the contract, from the same list: the CLI
-// and the rule skip them unless a caller adds its own `--ignore` / `ignores`.
+// Repo-relative paths outside the contract — the repository's own scope, not the
+// tool's: empty here, and a caller adds its own via `--ignore` / `ignores`.
 const DEFAULT_IGNORE_PATHS = IGNORE_PATHS;
 // Source extensions the TOOL scans by default. Scan scope is a tool concern, not
 // architecture (the yaml must not carry it) — and it is an option, not a fact of

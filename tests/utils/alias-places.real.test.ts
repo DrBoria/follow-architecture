@@ -49,7 +49,9 @@ describe("the repository's own aliases", () => {
 	});
 
 	it("a folder alias resolves the folder's entry file", () => {
-		expect(resolve("@md/styles/themes")).toBe("packages/styles/themes/index.ts");
+		// `@md/styles` was renamed to `@md-code/styles` and publishes `./themes` as a
+		// subpath, so the folder-alias case lives on `@md/api` (a plain directory).
+		expect(resolve("@md/api/graphql")).toBe("packages/api/graphql/index.ts");
 	});
 
 	it("an import of the repository itself resolves as before", () => {

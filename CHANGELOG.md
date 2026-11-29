@@ -5,6 +5,23 @@ All notable changes to `@md-code/follow-architecture` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.3] - 2026-11-29
+
+### Fixed
+
+- The scan scope is no longer someone else's repository. `IGNORE_PATHS` shipped one
+  monorepo's list — `apps/**`, `packages/{api,native,cli,infrastructure,stylelint}/**`,
+  `scripts/**` and every `**/*.js`, `**/*.cjs`, `**/*.mjs` — so a consumer whose `apps/`,
+  `scripts/` or build output happened to carry those names had those files skipped by the
+  CLI and by the rule without ever asking for it. It is now empty: the tool ships the
+  universal `IGNORE_DIRS` (dependencies, generated output, tool folders) only, and a
+  repository states its own scope once — the rule's `ignores` option and the CLI's
+  `--ignore` flags, both ADDED to the defaults.
+- README: new "Scan scope" section (defaults vs. a repository's own scope), the `ignores`
+  option's default corrected to `[]`, and the per-repository example.
+- `@md-code/sections` 0.0.3: the report's graph opens at 100% with the content centred
+  (an empty leading column no longer inflates the canvas).
+
 ## [0.3.2] - 2026-11-29
 
 ### Added

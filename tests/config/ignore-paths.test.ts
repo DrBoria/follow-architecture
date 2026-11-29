@@ -1,111 +1,93 @@
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { Minimatch, minimatch } from "minimatch";
 import { describe, expect, it } from "vitest";
 
-import { IGNORE_PATHS } from "../../ignore";
+import { IGNORE_DIRS, IGNORE_PATHS } from "../../ignore";
 import { collectFiles } from "../../utils/files";
 import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "../../utils/pattern";
 import { getRuleState } from "../../config-state";
 
-// THE SCOPE OF THE ARCHITECTURE CONTRACT, in one list. `IGNORE_PATHS` says which
-// repo-relative places the tool does not read yet — the deployable apps, the
-// platform packages only they consume, the tooling scripts, every JS file — and
-// three consumers must agree on it: the CLI scan, the ESLint rule state and the
-// flat config's global `ignores`. A drift between them is paid twice: a lint run
-// scanning what a CLI run skips, and findings nobody can act on.
+// THE SCAN SCOPE IS TWO THINGS, and only one of them is the tool's.
 //
-// The patterns are PATHS, not folder names (`IGNORE_DIRS` is the name list), so
-// `packages/follow-architecture/tests/cli/` and the report modules stay in scope
-// while a package named the same way would not.
+// `IGNORE_DIRS` is universal: installed dependencies and generated output mean the
+// same in every repository, so the tool ships that list. `IGNORE_PATHS` is the
+// repository's: "the apps", "the scripts", "every JS file" is a fact about one
+// monorepo, and a published list of them hid a consumer's `apps/`, `scripts/` and
+// `.js` files behind the same names — code nobody asked the tool to skip. It ships
+// EMPTY, and a repository states its own scope once: the CLI's `--ignore` flags
+// and the rule's `ignores` option both ADD it to the defaults.
 
-const matched = (rel: string): boolean => IGNORE_PATHS.some((pattern) => minimatch(rel, pattern));
+const here = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(here, "../../../..");
+const rel = (abs: string): string => path.relative(repoRoot, abs).split(path.sep).join("/");
 
-describe("IGNORE_PATHS: the out-of-scope places", () => {
-	it("states every entry as a pattern that compiles", () => {
-		expect(IGNORE_PATHS.length).toBeGreaterThan(0);
-		for (const entry of IGNORE_PATHS) expect(() => new Minimatch(entry)).not.toThrow();
+const walk = (ignoreGlobs: readonly string[]): string[] =>
+	collectFiles(repoRoot, {
+		exts: [...DEFAULT_EXTS],
+		ignoreDirs: [...DEFAULT_IGNORE_DIRS],
+		ignoreGlobs,
+	}).map(rel);
+
+// md-starter's own scope, the entries `md-starter-scope.mjs` states once for its
+// ESLint pass and its CLI run.
+const REPO_SCOPE = ["apps/**", "scripts/**", "**/*.js"];
+
+describe("IGNORE_PATHS: the tool ships no repository scope", () => {
+	it("is empty: the apps, the scripts and the JS files are a repository's decision", () => {
+		expect(IGNORE_PATHS).toEqual([]);
 	});
 
-	it("drops the apps and the packages only they consume", () => {
-		const outOfScope = [
-			"apps/_template-landing/app/page.tsx",
-			"apps/_template-keystone/schema/schema.ts",
-			"packages/api/schema.ts",
-			"packages/native/index.ts",
-			"packages/cli/main.ts",
-			"packages/infrastructure/deploy.ts",
-			"packages/stylelint/index.ts",
-			"scripts/eslint-tarball-test/run.ts",
-		];
-		for (const rel of outOfScope) expect([rel, matched(rel)]).toEqual([rel, true]);
-	});
-
-	it("drops every JS file, wherever it sits", () => {
-		const jsFiles = [
-			"test-regex.js",
-			"packages/eslint/base.js",
-			"packages/follow-architecture/eslint.config.mjs",
-			"apps/_template-landing/next.config.mjs",
-			"packages/components/eslint.config.cjs",
-		];
-		for (const rel of jsFiles) expect([rel, matched(rel)]).toEqual([rel, true]);
-	});
-
-	it("keeps the packages and folders the contract does cover", () => {
-		const inScope = [
-			"architecture.yaml",
-			"packages/utils/index.ts",
-			"packages/utils-uniqueness/main.ts",
-			"packages/entities-uniqueness/main.ts",
-			"packages/component-uniqueness/main.ts",
-			"packages/follow-architecture/main.ts",
-			"packages/follow-architecture/tests/cli/cli.test.ts",
-			"packages/follow-architecture/report/user-report/cli-report.ts",
-			"packages/tsconfig/base.json",
-			"packages/sections/default/index.tsx",
-			"packages/components/atoms/Link/index.tsx",
-			"packages/styles/index.ts",
-		];
-		for (const rel of inScope) expect([rel, matched(rel)]).toEqual([rel, false]);
-	});
-
-	it("is the same list the scan defaults read", () => {
+	it("is the constant the scan defaults read", () => {
 		// One constant, not a copy: `utils/pattern` only renames it for the readers
 		// that never import from the package root.
 		expect(DEFAULT_IGNORE_PATHS).toBe(IGNORE_PATHS);
 	});
 });
 
-// The list is only worth its name if the walkers really apply it — a pattern
-// that compiles but never matches would look identical from the outside.
-describe("the scan scope on this repository", () => {
-	const here = path.dirname(fileURLToPath(import.meta.url));
-	const repoRoot = path.resolve(here, "../../../..");
-	const rel = (abs: string): string => path.relative(repoRoot, abs).split(path.sep).join("/");
-	const scanned = collectFiles(repoRoot, {
-		exts: [...DEFAULT_EXTS],
-		ignoreDirs: [...DEFAULT_IGNORE_DIRS],
-		ignoreGlobs: [...DEFAULT_IGNORE_PATHS],
-	}).map(rel);
+describe("IGNORE_DIRS: the scope every repository shares", () => {
+	it("keeps the dependencies, the generated output and the tool folders", () => {
+		for (const name of ["node_modules", ".git", "dist", "out", "build", "coverage", "reports", ".turbo"]) {
+			expect([name, IGNORE_DIRS.includes(name)]).toEqual([name, true]);
+		}
+	});
 
-	it("walks the contract packages and none of the apps", () => {
+	it("is applied by the walk with no globs at all", () => {
+		const scanned = walk(DEFAULT_IGNORE_PATHS);
+		expect(scanned).toContain("packages/utils/index.ts");
+		expect(scanned.filter((file) => file.split("/").some((part) => part === "node_modules"))).toEqual([]);
+		expect(scanned.filter((file) => file.startsWith("reports/"))).toEqual([]);
+	});
+});
+
+// The published defect: the CLI skipped `apps/**`, `**/*.js` and the rest of this
+// monorepo's scope in every consumer. Now the defaults skip none of it, and the
+// scope arrives from the caller — which is the only way a lint run and a scan run
+// can agree on files the tool knows nothing about.
+describe("a repository states its own scope, both callers add it", () => {
+	it("the defaults keep a file the repository has NOT excluded", () => {
+		const scanned = walk(DEFAULT_IGNORE_PATHS);
+		expect(scanned).toContain("apps/_template-landing/pages/index.tsx");
+		expect(scanned).toContain("packages/config/eslint/base.js");
+	});
+
+	it("the CLI's --ignore adds the scope and keeps the universal dirs", () => {
+		const scanned = walk([...DEFAULT_IGNORE_PATHS, ...REPO_SCOPE]);
 		expect(scanned).toContain("packages/utils/index.ts");
 		expect(scanned).toContain("packages/follow-architecture/ignore.ts");
-		expect(scanned).toContain("packages/follow-architecture/tests/cli/cli.test.ts");
 		expect(scanned.filter((file) => file.startsWith("apps/"))).toEqual([]);
+		expect(scanned).not.toContain("packages/config/eslint/base.js");
+		// `--ignore` extended the scope; it did not turn `IGNORE_DIRS` off.
+		expect(scanned.filter((file) => file.startsWith("reports/"))).toEqual([]);
 	});
 
-	it("leaves out files that are there on disk: every JS file, every out-of-scope path", () => {
-		expect(fs.existsSync(path.join(repoRoot, "packages/eslint/base.js"))).toBe(true);
-		expect(scanned).not.toContain("packages/eslint/base.js");
-		expect(scanned.filter(matched)).toEqual([]);
-	});
-
-	it("gives the ESLint rule the same file list", () => {
-		const state = getRuleState(repoRoot, { config: "architecture.yaml", indexPath: false });
+	it("the rule's `ignores` reads the same globs as the CLI", () => {
+		const state = getRuleState(repoRoot, {
+			config: "architecture.yaml",
+			ignores: [...REPO_SCOPE],
+			indexPath: false,
+		});
 		expect(state.repoFiles).toContain("packages/utils/index.ts");
-		expect(state.repoFiles.filter(matched)).toEqual([]);
+		expect(state.repoFiles.filter((file) => file.startsWith("apps/"))).toEqual([]);
+		expect(state.repoFiles).not.toContain("packages/config/eslint/base.js");
 	});
 });

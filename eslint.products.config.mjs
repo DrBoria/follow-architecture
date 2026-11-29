@@ -15,6 +15,9 @@
 // point at it too.
 import { createRequire } from "node:module";
 
+// md-starter's own scan scope, stated once (see the comment at `IGNORED` below).
+import { MD_STARTER_IGNORE } from "./md-starter-scope.mjs";
+
 const require = createRequire(import.meta.url);
 
 const repoRoot = process.cwd();
@@ -55,24 +58,37 @@ const architectureBlocks = architectureConfig.map((block) => {
 		...block,
 		rules: {
 			...block.rules,
-			[FA_RULE]: [severity, { ...options, exportPath: overviewPath("architecture-overview.html") }],
+			// md-starter's own scope reaches the rule HERE, not through the tool: the
+			// shared config's `ignores` is the tool's (now empty) list, and this list
+			// is the one the CLI's `--ignore` flags are printed from.
+			[FA_RULE]: [
+				severity,
+				{
+					...options,
+					ignores: [...(options.ignores ?? []), ...MD_STARTER_IGNORE],
+					exportPath: overviewPath("architecture-overview.html"),
+				},
+			],
 		},
 	};
 });
 
-// Linted: workspace source only — and "workspace" is the SCAN scope, not a
-// second opinion about it. `ignore.ts` owns both lists and this config only
-// states them to ESLint: the directory names it never walks (`IGNORE_DIRS`) and
-// the paths outside the contract (`IGNORE_PATHS` — the apps, the platform
-// packages, every JS file). A copy here would be a second scope, and a lint run
-// would pay for files a scan run skips.
+// Linted: workspace source only — and "workspace" is md-starter's own scan scope,
+// not a second opinion about it. `./md-starter-scope.mjs` owns the ONE list this
+// repository declares out of scope (`MD_STARTER_IGNORE`: the apps, the platform
+// packages, the scripts, every JS file) and this config states it to ESLint twice,
+// because ESLint has two places that skip files: the flat global `ignores` below
+// and the architecture rule's `ignores` option. The CLI's `--ignore` flags come
+// from the same constant (`scripts/fa-ignore.mjs`), so a lint run and a scan run
+// skip the same files. The tool's own `IGNORE_DIRS` (installed dependencies,
+// generated output) is universal and is the other half of the global `ignores`.
 //
-// `tests/` is NOT an exception here: `IGNORE_PATHS` does not list those folders,
-// and the owner's law is that a `require` in a test is a finding like anywhere
-// else — so the products' tests are linted on the same terms as their code.
-const { IGNORE_DIRS, IGNORE_PATHS } = require("@md-code/follow-architecture/ignore.js");
+// `tests/` is NOT an exception here: `MD_STARTER_IGNORE` does not list those
+// folders, and the owner's law is that a `require` in a test is a finding like
+// anywhere else — so the products' tests are linted on the same terms as their code.
+const { IGNORE_DIRS } = require("@md-code/follow-architecture/ignore.js");
 
-const IGNORED = [...IGNORE_DIRS.map((name) => `**/${name}/**`), ...IGNORE_PATHS];
+const IGNORED = [...IGNORE_DIRS.map((name) => `**/${name}/**`), ...MD_STARTER_IGNORE];
 
 // The scan scope of the old `scan` scripts, kept verbatim: utils live in
 // `packages/utils`, components in the three UI layers, entities anywhere.

@@ -29,34 +29,20 @@ const IGNORE_DIRS: readonly string[] = [
 	".github",
 ];
 
-// THE SCAN SCOPE OF THE TOOL, for paths. `IGNORE_DIRS` above matches a NAME at
-// any depth; this list names the repo-relative places that are not under the
+// THE SCAN SCOPE OF THE REPOSITORY. `IGNORE_DIRS` above matches a NAME at any
+// depth; this list names the repo-relative places that are not under the
 // architecture contract yet: the deployable apps, the platform packages only
 // those apps consume, the tooling scripts and the root config files. Paths and
-// globs, not names, on purpose — `packages/native` is out of scope while
-// `packages/follow-architecture/report/user-report/cli-report.ts` and
-// `packages/follow-architecture/tests/cli/` are IN it, and a folder name cannot
-// tell them apart.
+// globs, not names, on purpose — a folder name cannot tell `packages/native` (out
+// of scope) from `packages/follow-architecture/tests/cli/` (in it).
 //
-// One list, three consumers: the CLI (`--ignore` ADDS to it), the ESLint rule
-// (`ignores` ADDS to it) and the flat config's global `ignores` in
-// `packages/eslint/base.js`. A scan, a lint run and the editor's server therefore
-// see the same files. Every entry is a minimatch pattern against a path relative
-// to the repo root.
-const IGNORE_PATHS: readonly string[] = [
-	"apps/**",
-	"packages/api/**",
-	"packages/native/**",
-	"packages/cli/**",
-	"packages/infrastructure/**",
-	"packages/stylelint/**",
-	"scripts/**",
-	// Every JS file, at any depth: the repo's sources are TypeScript, so a `.js`,
-	// `.cjs` or `.mjs` here is a config or a build artifact, not contract code. This
-	// also covers the root configs (`eslint.config.mjs`, `*.config.js`).
-	"**/*.js",
-	"**/*.cjs",
-	"**/*.mjs",
-];
+// EMPTY ON PURPOSE: this is a repository's scope, not the tool's. A published
+// tool that ships the scope of its own repository hides an app, a script or a JS
+// file in every consumer that happens to use those names. A repo states its own
+// scope in its ESLint config (the rule's `ignores`) and in its CLI run
+// (`--ignore`), one list with two callers; both ADD to the defaults here.
+// What stays the tool's own are the universals in `IGNORE_DIRS` above — installed
+// dependencies and generated output — which mean the same everywhere.
+const IGNORE_PATHS: readonly string[] = [];
 
 export { IGNORE_DIRS, IGNORE_PATHS };
