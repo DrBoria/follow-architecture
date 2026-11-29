@@ -13,9 +13,9 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // This config is the package's ORDINARY rule set only. The four md-code products
 // (follow-architecture, utils/entities/component-uniqueness) are NOT wired here:
 // each of them builds a repo-wide state, so running them from every package
-// config meant 7 whole-repo FA scans per lint. They now run in ONE process, over
-// the whole workspace, from `packages/follow-architecture/eslint.products.config.mjs`
-// (root scripts `lint` / `lint:overview`) — this package included.
+// config meant 7 whole-repo FA scans per lint. They run in ONE process, over the
+// whole workspace, from the repository's own `eslint.config.cjs` (root scripts
+// `lint` / `lint:overview`) — this package included.
 const SOURCES = [
 	"*.ts",
 	"bin/**/*.ts",

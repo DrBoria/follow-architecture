@@ -52,6 +52,48 @@ const jsonOf = <T>(value: T): Json => {
 	return copy;
 };
 
+// A STORED VALUE MUST BE PLAIN DATA. A ts-morph node is not: every Node keeps its
+// `SourceFile` and every `SourceFile` keeps itself (`__sourceFile`), so ONE node
+// anywhere inside a record makes `JSON.stringify` throw "Converting circular
+// structure to JSON" and takes the whole run down before a single finding is
+// reported. The walk below names the key that holds it, so the producer can be
+// found from the notice alone; `keepFacts` stores `null` for the value instead of
+// dying, and the section then reads as stale (the file is read again next run).
+const DETECT_DEPTH = 40;
+
+const nodeName = (value: object): string | null => {
+	if (!("__sourceFile" in value) && !("_compilerNode" in value)) return null;
+	const name = (value as { constructor?: { name?: string } }).constructor?.name ?? "";
+
+	return name === "" ? "ts-morph node" : name;
+};
+
+// The first ts-morph node in a value, with the key path that reaches it
+// (`facts.css.templates[3].rules[0].node`): breadth-first, seen-set, depth-limited.
+const nodePathOf = (value: unknown): { path: string; ctor: string } | null => {
+	const seen = new Set<object>();
+	const queue: { value: unknown; path: string; depth: number }[] = [{ value, path: "", depth: 0 }];
+	for (let at = 0; at < queue.length; at += 1) {
+		const here = queue[at] as { value: unknown; path: string; depth: number };
+		if (typeof here.value !== "object" || here.value === null || seen.has(here.value)) continue;
+		seen.add(here.value);
+		const ctor = nodeName(here.value);
+		if (ctor !== null) return { path: here.path === "" ? "(root)" : here.path, ctor };
+		if (here.depth >= DETECT_DEPTH) continue;
+		const list: unknown[] | null = Array.isArray(here.value) ? here.value : null;
+		const entries: [string, unknown][] =
+			list === null
+				? Object.entries(here.value)
+				: list.map((child, index) => [`[${index}]`, child]);
+		for (const [key, child] of entries) {
+			const path = list === null ? (here.path === "" ? key : `${here.path}.${key}`) : `${here.path}${key}`;
+			queue.push({ value: child, path, depth: here.depth + 1 });
+		}
+	}
+
+	return null;
+};
+
 const looksParts = (value: Json | undefined): boolean =>
 	isBag(value) && ["before", "nodes", "after"].every((name) => Array.isArray(member(value, name)));
 
@@ -140,6 +182,7 @@ export {
 	member,
 	isBag,
 	jsonOf,
+	nodePathOf,
 	looksParts,
 	looksRecord,
 	looksLight,

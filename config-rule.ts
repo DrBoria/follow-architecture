@@ -15,6 +15,7 @@ import { setUsageMode, usageMode, usageModeOf } from "./usage-mode";
 import { DEFAULT_IGNORE_DIRS } from "./utils/pattern";
 import { renderConfigError } from "./report/cli-report";
 import { isConfigError } from "./report/config-error-guard";
+import { DEBUG_POINTER, reportDebug } from "./report/debug";
 import { findRepoRoot, getRuleState, indexVerdict, type RuleState } from "./config-state";
 import { requestWarm } from "@md-code/utils/node/index-warm";
 import { openRun } from "./scan-run";
@@ -173,6 +174,34 @@ const create = (context: RuleContext): Record<string, (node: FieldValueNode) => 
 	const namedConfig = typeof opts.config === "string" ? path.basename(opts.config) : null;
 	const repoRoot = findRepoRoot(path.dirname(filePath), namedConfig);
 	const rel = path.relative(repoRoot, filePath).split(path.sep).join("/");
+
+	// A crash of the engine is the DEBUG REPORT in the terminal and ONE finding on the
+	// file in front of the reader — the lint server keeps running, the failure is
+	// named, and the block is what an issue is made of.
+	try {
+		return createChecked(context, opts, filePath, repoRoot, rel);
+	} catch (error) {
+		const e = error instanceof Error ? error : new Error(String(error));
+		reportDebug({ phase: "check", file: rel, message: e.message, error: e }, { mode: "eslint", config: typeof opts.config === "string" ? opts.config : null });
+
+		return {
+			Program: (node) =>
+				context.report({
+					node,
+					message: `the architecture rule failed: ${e.message}\n${DEBUG_POINTER}`,
+					loc: { start: { line: 1, column: 0 }, end: { line: 1, column: 0 } },
+				}),
+		};
+	}
+};
+
+const createChecked = (
+	context: RuleContext,
+	opts: RuleOptions,
+	filePath: string,
+	repoRoot: string,
+	rel: string,
+): Record<string, (node: FieldValueNode) => void> => {
 	const early = earlyAnswer(repoRoot, opts, rel, context);
 	if (early !== null) return early;
 	const state = stateOrReport(repoRoot, opts, context);

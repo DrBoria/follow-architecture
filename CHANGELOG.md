@@ -5,6 +5,15 @@ All notable changes to `@md-code/follow-architecture` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.5] - 2026-11-29
+
+### Changed
+
+- The tool carries no scan scope of any repository: `IGNORE_PATHS` is empty and `IGNORE_DIRS` is `node_modules`, `.git`, `.github`. A repository states its scope in its own ESLint config.
+- The plugin is a plain ESLint plugin: `configs.recommended` and `configs.with({ ignores, indexPath, overview, config })` build the flat-config block for any `eslint.config.js`; `eslint.products.config.mjs` is gone (it imported `@md-code/config` — a circle).
+- A failure prints a DEBUG REPORT in the terminal (phase, file, key, message, stack, version, runtime — never source text): a fact that is not plain data is reported and skipped instead of crashing `Converting circular structure to JSON`; a crash of the rule is one finding and the block, the lint server keeps running.
+- `--version` prints the package version.
+- `@md-code/utils` `^0.0.3` (the Windows `EPERM` fix), `@md-code/sections` `^0.0.4`.
 ## [0.3.4] - 2026-11-29
 
 ### Changed

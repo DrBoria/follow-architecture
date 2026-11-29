@@ -1,6 +1,6 @@
 {
 	"name": "@md-code/follow-architecture",
-	"version": "0.3.4",
+	"version": "0.3.5",
 	"private": false,
 	"description": "ESLint rule + CLI that enforces a declarative architecture: where files may live, what they may be named, and what they may contain.",
 	"license": "Apache-2.0",
@@ -39,7 +39,7 @@
 		"./*.js": "./dist/*.js"
 	},
 	"dependencies": {
-		"@md-code/utils": "^0.0.2",
+		"@md-code/utils": "^0.0.3",
 		"@typescript-eslint/parser": "^8.71.0",
 		"css-tree": "^3.2.1",
 		"highlight.js": "^11.12.0",
@@ -64,8 +64,8 @@
 		"build": "npm run clean && tsc -p tsconfig.json && npm run prebuild:report",
 		"prebuild:report": "node scripts/build-report-bundle.mjs",
 		"typecheck": "tsc -p tsconfig.json --noEmit",
-		"lint:products": "ESLINT_BIN=\"$PWD/node_modules/.bin/eslint\"; cd ../.. && NODE_OPTIONS=--max-old-space-size=13312 LINT_OVERVIEW=0 \"$ESLINT_BIN\" --config packages/follow-architecture/eslint.products.config.mjs packages",
-		"lint:products:overview": "ESLINT_BIN=\"$PWD/node_modules/.bin/eslint\"; cd ../.. && NODE_OPTIONS=--max-old-space-size=13312 LINT_OVERVIEW=1 \"$ESLINT_BIN\" --config packages/follow-architecture/eslint.products.config.mjs packages",
+		"lint:products": "ESLINT_BIN=\"$PWD/node_modules/.bin/eslint\"; cd ../.. && NODE_OPTIONS=--max-old-space-size=13312 LINT_OVERVIEW=0 \"$ESLINT_BIN\" --config eslint.config.cjs packages",
+		"lint:products:overview": "ESLINT_BIN=\"$PWD/node_modules/.bin/eslint\"; cd ../.. && NODE_OPTIONS=--max-old-space-size=13312 LINT_OVERVIEW=1 \"$ESLINT_BIN\" --config eslint.config.cjs packages",
 		"test": "vitest run",
 		"overview": "node dist/bin/follow-architecture.js --overview architecture-overview.html",
 		"prepublishOnly": "npm run build && vitest run --no-file-parallelism",
@@ -75,7 +75,7 @@
 		"@md-code/component-uniqueness": "^0.3.0",
 		"@md-code/components": "^0.0.2",
 		"@md-code/entities-uniqueness": "^0.3.0",
-		"@md-code/sections": "^0.0.3",
+		"@md-code/sections": "^0.0.4",
 		"@md-code/utils-uniqueness": "^0.3.0",
 		"@types/node": "^26.6.6",
 		"@types/react": "^18",
@@ -88,8 +88,7 @@
 		"typescript-eslint": "^8.73.0",
 		"vite": "^6.4.5",
 		"vitest": "^5.0.3",
-		"@md-code/styles": "^0.0.1",
-		"@md-code/config": "^0.0.1"
+		"@md-code/styles": "^0.0.1"
 	},
 	"publishConfig": {
 		"access": "public"

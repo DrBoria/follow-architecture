@@ -14,7 +14,9 @@ import {
 	type SectionEntry,
 	type WriteResult,
 } from "@md-code/utils/node/index-cache";
-import { jsonOf, slimRecord, type Light, type Usage } from "./fa-values";
+import { jsonOf, nodePathOf, slimRecord, type Light, type Usage } from "./fa-values";
+import { notice } from "./report/notices";
+import { reportDebug } from "./report/debug";
 import {
 	endChunk,
 	handleOf,
@@ -141,15 +143,35 @@ const maybeFlush = (index: Index): void => {
 	if (index.pending.length >= CHUNK || index.out.length >= CHUNK || index.usage.length >= CHUNK) flushChunk(index);
 };
 
+// A value is stored only as plain data. When it is not (a fact that kept a live
+// ts-morph node, or anything else `JSON.stringify` refuses) the run says which key
+// holds it and what it is, and stores `null` in its place: the section then reads
+// as stale and the file is read again next run — one unreadable file instead of a
+// dead run.
+const stored = (rel: string, what: string, value: unknown): Json => {
+	try {
+		return jsonOf(value);
+	} catch {
+		const found = nodePathOf(value);
+		const why = found === null ? "is not plain data" : `holds a ${found.ctor} at ${found.path}`;
+		const message = `${what} ${why} and cannot be stored; read as stale next run`;
+		notice(rel, message);
+		// The terminal gets the whole picture once per kind of failure: phase, file, key.
+		reportDebug({ phase: "index.write", file: rel, key: found?.path ?? null, message }, { mode: "cli" });
+
+		return null;
+	}
+};
+
 // Store a freshly extracted file: its record, its pieces (their own section, so a
 // run that never names a code entity never decodes them) and the summary a run
 // needs about it before its checks have run (light, `findings: null`). False when
 // this run may not write — the caller then keeps the record in memory.
 const keepFacts = (index: Index, file: string, record: FileRecord, light: Light): boolean => {
 	if (index.refused) return false;
-	index.pending.push({ path: file, facts: jsonOf(slimRecord(record)) });
-	index.peers.push({ path: file, facts: jsonOf(record.candidates) });
-	index.out.push({ path: file, facts: jsonOf(light) });
+	index.pending.push({ path: file, facts: stored(record.rel, "record", slimRecord(record)) });
+	index.peers.push({ path: file, facts: stored(record.rel, "pieces", record.candidates) });
+	index.out.push({ path: file, facts: stored(record.rel, "light value", light) });
 	maybeFlush(index);
 
 	return true;

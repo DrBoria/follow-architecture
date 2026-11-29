@@ -9,7 +9,7 @@
 
 import { createRequire } from "node:module";
 import { rule } from "./config-rule";
-import { RULE_SCHEMA } from "./config-options";
+import { RULE_SCHEMA, type RuleOptions } from "./config-options";
 
 // This package's own manifest, from either layout: the compiled tree lives in
 // `dist/`, so the manifest is one level up; in the source tree it sits next to
@@ -29,9 +29,64 @@ const readOwnManifest = (): { name?: string; version?: string } => {
 };
 const pkg = readOwnManifest();
 
+// ── THE PLUGIN'S OWN CONFIGS ────────────────────────────────────────────────
+//
+// The shape every ESLint plugin has: `configs.recommended` is the block a plain
+// flat config spreads when it has nothing to say, and `configs.with({...})` is the
+// same block with the options a repository DOES have to say — where its
+// architecture file is, which paths it does not put under the contract, where its
+// index lives, and which page (if any) the run writes. The scope is a PARAMETER,
+// never a default: a published tool that ships one repository's `apps/**` hides an
+// `apps/` folder in every consumer that happens to use that name.
+const DEFAULT_CONFIG_FILE = "architecture.yaml";
+
+type FlatConfigBlock = {
+	ignores?: readonly string[];
+	plugins?: Record<string, { meta?: { name?: string; version?: string }; rules: Record<string, object>; configs: object }>;
+	rules?: Record<string, readonly [string, RuleOptions]>;
+};
+
+type WithOptions = {
+	/** Repo-relative globs this repository does not put under the contract. */
+	ignores?: readonly string[];
+	/** The shared repo index the rule reads, or `false` to run without one. */
+	indexPath?: string | false;
+	/** The HTML overview to write, or `false` (the default) for none. */
+	overview?: string | false;
+	/** The architecture file, repo-relative. Default `architecture.yaml`. */
+	config?: string;
+};
+
+const ruleBlock = (options: RuleOptions): FlatConfigBlock => ({
+	plugins: { "md-code": plugin },
+	rules: { "md-code/follow-architecture": ["error", options] },
+});
+
+// `ignores` reaches ESLint twice on purpose: the rule's `ignores` option (what the
+// rule skips while it scans) and a flat `{ ignores }` block in front of the rule
+// block (what ESLint skips before a file is even parsed). One list, one returned
+// config array.
+const withOptions = (options: WithOptions = {}): FlatConfigBlock[] => {
+	const { ignores = [], indexPath, overview = false, config = DEFAULT_CONFIG_FILE } = options;
+	const ruleOptions: RuleOptions = { config, ignores: [...ignores] };
+
+	if (indexPath !== undefined) ruleOptions.indexPath = indexPath;
+	ruleOptions.exportPath = overview;
+
+	return [ ...(ignores.length ? [{ ignores: [...ignores] }] : []), ruleBlock(ruleOptions) ];
+};
+
 const plugin = {
 	meta: { name: pkg.name, version: pkg.version },
 	rules: { "follow-architecture": rule },
+	configs: {
+		// Nothing to say: the architecture file at its default name, no scope of its
+		// own, no report written.
+		get recommended(): FlatConfigBlock {
+			return ruleBlock({ config: DEFAULT_CONFIG_FILE });
+		},
+		with: withOptions,
+	},
 };
 
 // What the rule ACCEPTS is part of its contract, not an implementation detail.

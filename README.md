@@ -56,28 +56,26 @@ Node `>=18`. The interactive overview ships prebuilt inside `dist/`: React,
 `styled-components`, `@md-code/sections` and `esbuild` are `devDependencies` here and
 are never needed by a published install.
 
-Minimal configuration — one ESLint rule, one YAML file:
+Minimal configuration — one ESLint plugin, one YAML file:
 
 ```js
 // eslint.config.js
-const followArchitecture = require("@md-code/follow-architecture");
+import fa from "@md-code/follow-architecture";
 
-module.exports = [
-	{
-		files: ["**/*.ts", "**/*.tsx"],
-		plugins: { "md-code": followArchitecture },
-		rules: {
-			// The option is the architecture file's path, relative to the repo root.
-			// The rule walks up from each linted file to find it, so the same config
-			// works in any package of a monorepo.
-			"md-code/follow-architecture": ["error", { config: "architecture.yaml" }],
-		},
-	},
+export default [
+	// ...your own config...
+	...fa.configs.with({ ignores: ["apps/**", "scripts/**", "**/*.js"] }),
 ];
 ```
 
-`require("@md-code/follow-architecture")` **is** the plugin (`{ meta, rules }`); there
-is no `flatConfig` helper to call, and no per-project code in the package.
+That is the whole wiring: `fa` **is** the plugin (`{ meta, rules, configs }`).
+`fa.configs.recommended` is the same block with the defaults only (the
+`architecture.yaml` above the linted project, no scope, no report);
+`fa.configs.with({ ignores, indexPath, overview, config })` fills in what a
+repository has to say — the globs it does not put under the contract, the shared
+file index, the overview page, the architecture file. `ignores` reaches ESLint
+twice from that one list: the rule's `ignores` option and a flat `{ ignores }`
+block in front of it. The package knows no repository: the scope is a parameter.
 
 ## Quick start
 
@@ -145,9 +143,41 @@ takes none. The scan scope is never the YAML's — see [Scan scope](#scan-scope)
 
 Without `--check` findings never change the exit code — the CLI is a report
 generator; the ESLint rule is what fails a build. A config mistake prints one
-sentence naming what the file claims and what it may claim instead; anything else
-prints `follow-architecture: the run failed for a reason that is not in the
-architecture` with its stack.
+sentence naming what the file claims and what it may claim instead; a crash of the
+tool prints the debug report (below).
+
+### Debug report
+
+When the tool fails — the rule in `pnpm lint`, the command line, the background
+warm — the terminal gets a debug report, once per kind of failure:
+
+```text
+follow-architecture 0.3.5 — debug report. Paste it into an issue: https://github.com/DrBoria/follow-architecture/issues/new?template=debug-report.md
+mode: eslint (the rule md-code/follow-architecture)
+config: architecture.yaml
+node v22.11.0 · linux x64 · 6.8.0-49-generic
+phase: index.write
+file: packages/x/y.ts
+key: facts.css.templates[0].node
+message: record holds a SourceFile at facts.css.templates[0].node and cannot be stored; read as stale next run
+stack:
+  TypeError: Converting circular structure to JSON
+      at jsonOf (…/fa-values.js:25:10)
+      …
+```
+
+What it is made of: the phase of the run that failed, the file relative to the
+repository root, the key of the fact or option involved when one is known, the
+message, the first lines of the stack, the tool version, the mode, the config
+file and the runtime — the things an issue needs. It never contains a line of
+your source or the content of the config; home directories are `~`. Nothing is
+written anywhere and nothing is configured: a failure prints, that is all. In
+the ESLint rule the failed file also gets one finding pointing at the terminal,
+and the lint server keeps running.
+
+To report: open an issue from the link in the header, paste the block, the
+command or ESLint config you ran (without private paths) and
+`npx follow-architecture --version`.
 
 ### Which paths are relative to what
 
@@ -191,18 +221,25 @@ It is empty now: a repository states its own scope once, in its ESLint config, a
 both callers read it — the rule's `ignores` option and the CLI's `--ignore` flags.
 Both ADD to the defaults, so the tool's universals still apply.
 
-This repository (md-starter) keeps its list in one file and reads it twice:
+This repository (md-starter) states its list ONCE, in its own ESLint config —
+the root `eslint.config.cjs` — and reads it three times:
 
-```sh
-# The scope the products pass hands to the rule AND the flags this prints come
-# from the same constant: `REPOSITORY_IGNORE` in the repository's ESLint config package (`@md-code/config/eslint/scope.js`).
-node scripts/fa-ignore.mjs   # --ignore apps/** --ignore packages/api/** …
-pnpm architecture            # the CLI run, with exactly those flags
+```js
+// eslint.config.cjs (this repository's, not published)
+const REPOSITORY_IGNORE = ["apps/**", "packages/api/**", "scripts/**", "**/*.js", /* … */];
+module.exports = [
+	{ ignores: REPOSITORY_IGNORE },
+	...fa.configs.with({ ignores: REPOSITORY_IGNORE, overview: "reports/architecture-overview.html" }),
+	/* …the uniqueness products, wired by the repository's config package */
+];
+module.exports.ignores = REPOSITORY_IGNORE;
 ```
 
-A consumer with no CLI run of its own states the same list in `ignores` in its
-ESLint config; a consumer with both does what md-starter does. There is never a
-second copy to drift: one list, two callers.
+The linter reads the `{ ignores }` block, the rule reads the `ignores` option
+`fa.configs.with` puts into it, and the CLI run reads the same list for its
+`--ignore` flags — `node scripts/fa.mjs` (`pnpm architecture`), and the fa step of
+`scripts/index-warm.mjs`, which spawns it. A consumer does the same in its own
+config; there is never a second copy to drift.
 
 ## `architecture.yaml`
 
@@ -1302,8 +1339,8 @@ dependencies and generated output, the same in every repository — plus this
 repository's own `ignoreDirs` / `ignores`, then `include` narrowing. The path list
 `IGNORE_PATHS` ships **empty** (see [Scan scope](#scan-scope)): a repository states
 its own scope once, in `ignores` here and in the CLI's `--ignore` flags, and both
-read the same constant. `@md-code/config/eslint` no longer spreads a scope of ours
-into its global `ignores`. Nothing here says a word about tests, so this package's
+read the same constant. The shared config package no longer spreads a scope of
+ours into its global `ignores`. Nothing here says a word about tests, so this package's
 own tests are in the lint area like any other file — a test that breaks a law the
 architecture describes is reported.
 
@@ -1376,8 +1413,8 @@ project of its own closure, as the command line does without an index.
 
 ### Warming the index
 
-`pnpm index:warm` (repo root) runs `scripts/index-warm.mjs`: it reads the rule options
-from `@md-code/config/eslint` — the same file the editor loads — so the warm run
+`pnpm index:warm` (repo root) runs `scripts/index-warm.mjs`: it reads the rule options from
+the shared config package — the same wiring the editor loads — so the warm run
 asks for the same sections, with the same fingerprints, that the editor later reads.
 It writes `.turbo/md-code/file-index.jsonl`,
 logs to `.turbo/md-code/index-warm.log`, and takes a lock
@@ -1463,7 +1500,7 @@ package folder):
 | `lint` | `eslint .` |
 | `format` | Prettier `--write` over `**/*.{ts,tsx,js,jsx,css,json}` |
 | `format:check` | the same globs with `--check` |
-| `lint:products` | ESLint with `--config packages/follow-architecture/eslint.products.config.mjs` over `packages`, `NODE_OPTIONS=--max-old-space-size=13312`, `LINT_OVERVIEW=0` — the products as rules, findings in the console |
+| `lint:products` | ESLint with `--config eslint.config.cjs` (the repository's own config, from the package root: `cd ../..`) over `packages`, `NODE_OPTIONS=--max-old-space-size=13312`, `LINT_OVERVIEW=0` — the products as rules, findings in the console |
 | `lint:products:overview` | the same run with `LINT_OVERVIEW=1`: identical console output, and each product also writes its page under `reports/` |
 | `overview` | `node dist/bin/follow-architecture.js --overview architecture-overview.html` (needs an `architecture.yaml` in the current folder) |
 | `prepublishOnly` | `build` → `vitest run --no-file-parallelism` |
