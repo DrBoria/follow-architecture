@@ -84,7 +84,13 @@ const debugBlock = (failure: Failure, run: Run): string =>
 		.join("\n");
 
 const seen = new Map<string, number>();
-let hooked = false;
+
+process.on("exit", () => {
+	const repeats = [...seen].filter(([, times]) => times > 1);
+
+	if (repeats.length === 0) return;
+	process.stderr.write(`\nfollow-architecture debug report: ${repeats.map(([, times]) => `${times - 1} more of the same kind`).join("; ")}\n`);
+});
 
 const countKey = (failure: Failure): string => [failure.phase, failure.file ?? "", failure.key ?? "", failure.message].join("\u0000");
 
@@ -95,22 +101,13 @@ const reportDebug = (failure: Failure, run: Run, write: (text: string) => void =
 
 	if (count === 0) {
 		write(`\n${debugBlock(failure, run)}\n`);
-		if (!hooked) {
-			hooked = true;
-			process.on("exit", () => {
-				const repeats = [...seen].filter(([, times]) => times > 1);
-
-				if (repeats.length === 0) return;
-				write(`\nfollow-architecture debug report: ${repeats.map(([, times]) => `${times - 1} more of the same kind`).join("; ")}\n`);
-			});
-		}
 	}
 
 	seen.set(key, count + 1);
 };
 
 /** The message the ESLint finding carries when the rule failed: where the details are. */
-const DEBUG_POINTER = `The debug report is printed in the terminal — open an issue and paste it: ${ISSUES_URL}`;
+const DEBUG_POINTER = "The debug report is printed in the terminal — open an issue and paste it: " + ISSUES_URL;
 
 export { debugBlock, reportDebug, DEBUG_POINTER, ISSUES_URL, version as toolVersion };
 export type { Failure, Run };
