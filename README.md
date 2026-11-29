@@ -195,7 +195,7 @@ This repository (md-starter) keeps its list in one file and reads it twice:
 
 ```sh
 # The scope the products pass hands to the rule AND the flags this prints come
-# from the same constant: `MD_STARTER_IGNORE` in `md-starter-scope.mjs`.
+# from the same constant: `REPOSITORY_IGNORE` in the repository's ESLint config package (`@md-code/config/eslint/scope.js`).
 node scripts/fa-ignore.mjs   # --ignore apps/** --ignore packages/api/** …
 pnpm architecture            # the CLI run, with exactly those flags
 ```

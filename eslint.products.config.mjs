@@ -16,7 +16,16 @@
 import { createRequire } from "node:module";
 
 // md-starter's own scan scope, stated once (see the comment at `IGNORED` below).
-import { MD_STARTER_IGNORE } from "./md-starter-scope.mjs";
+
+// The repository's scope lives in the repository's config package, not in this
+// tool (`IGNORE_PATHS` here is empty): `@md-code/config/eslint/scope.js`.
+const MD_STARTER_IGNORE = (() => {
+	try {
+		return createRequire(import.meta.url)("@md-code/config/eslint/scope").REPOSITORY_IGNORE;
+	} catch {
+		return [];
+	}
+})();
 
 const require = createRequire(import.meta.url);
 
@@ -74,7 +83,7 @@ const architectureBlocks = architectureConfig.map((block) => {
 });
 
 // Linted: workspace source only — and "workspace" is md-starter's own scan scope,
-// not a second opinion about it. `./md-starter-scope.mjs` owns the ONE list this
+// not a second opinion about it. `@md-code/config/eslint/scope.js` owns the ONE list this
 // repository declares out of scope (`MD_STARTER_IGNORE`: the apps, the platform
 // packages, the scripts, every JS file) and this config states it to ESLint twice,
 // because ESLint has two places that skip files: the flat global `ignores` below
