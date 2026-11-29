@@ -5,6 +5,16 @@ All notable changes to `@md-code/follow-architecture` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] - 2026-11-29
+
+### Changed
+
+- The report bundle carries `@md-code/sections` 0.0.4: in Graph View a drawing opens at
+  100 % and centred whenever its content fits the panel (it used to open at ~82 % because
+  the canvas reserves a ribbon margin on both sides).
+- `dist/ignore.js` is rebuilt: `IGNORE_DIRS` is the owner-edited list from 0.3.3's source
+  (`node_modules`, `.git`, `.github`); the published 0.3.3 still shipped the longer list.
+
 ## [0.3.3] - 2026-11-29
 
 ### Fixed
