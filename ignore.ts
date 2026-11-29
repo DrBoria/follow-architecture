@@ -13,19 +13,6 @@
 const IGNORE_DIRS: readonly string[] = [
 	"node_modules",
 	".git",
-	".vscode-test",
-	"out",
-	"dist",
-	"build",
-	"coverage",
-	".next",
-	".keystone",
-	"reports",
-	".turbo",
-	".artifacts",
-	"screenshots",
-	".agent",
-	".changeset",
 	".github",
 ];
 

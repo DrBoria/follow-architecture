@@ -9,7 +9,10 @@ import { getRuleState } from "../../config-state";
 
 // THE SCAN SCOPE IS TWO THINGS, and only one of them is the tool's.
 //
-// `IGNORE_DIRS` is universal: installed dependencies and generated output mean the
+// `IGNORE_DIRS` is universal and minimal: installed dependencies and version
+// control. Generated output (`dist`, `coverage`, …) is a repository's own scope
+// (see `IGNORE_PATHS` below) — a tool that hides every `build/` would never see
+// a repository whose sources live in one.
 // same in every repository, so the tool ships that list. `IGNORE_PATHS` is the
 // repository's: "the apps", "the scripts", "every JS file" is a fact about one
 // monorepo, and a published list of them hid a consumer's `apps/`, `scripts/` and
@@ -44,9 +47,9 @@ describe("IGNORE_PATHS: the tool ships no repository scope", () => {
 	});
 });
 
-describe("IGNORE_DIRS: the scope every repository shares", () => {
+describe("IGNORE_DIRS: the three names every repository has", () => {
 	it("keeps the dependencies, the generated output and the tool folders", () => {
-		for (const name of ["node_modules", ".git", "dist", "out", "build", "coverage", "reports", ".turbo"]) {
+		for (const name of ["node_modules", ".git", ".github"]) {
 			expect([name, IGNORE_DIRS.includes(name)]).toEqual([name, true]);
 		}
 	});

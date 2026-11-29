@@ -180,7 +180,7 @@ The tool ships the scope every repository shares, and nothing else:
 
 | What | Where it comes from |
 | --- | --- |
-| Folders never entered — `node_modules`, `.git`, `dist`, `out`, `build`, `coverage`, `reports`, `.turbo`, … | `IGNORE_DIRS` in `ignore.ts`, the tool's own list |
+| Folders never entered — `node_modules`, `.git`, `.github` (generated output such as `dist` or `coverage` is the repository's own scope, see below) | `IGNORE_DIRS` in `ignore.ts`, the tool's own list |
 | Repo-relative paths not read (`IGNORE_PATHS` in `ignore.ts`) | **empty** — the apps, the tooling scripts and every JS file are a repository's decision, not the tool's |
 
 `IGNORE_PATHS` used to carry the scope of this package's own monorepo (the apps,
@@ -1282,7 +1282,7 @@ underlines, on the line the violation starts at.
 | `exts` | `string[]` | the built-in list | Source extensions, added to `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
 | `similarity` | `number` | `0.6` | Threshold for the "similar file" facts |
 | `barrelDepth` | `integer ≥ 1` | `8` | How many barrels a name may pass through before the name stays on the module |
-| `ignoreDirs` | `string[]` | the tool's list | Folder names not entered, added to `node_modules`, `.git`, `dist`, `reports`, `.turbo`, … |
+| `ignoreDirs` | `string[]` | the tool's list | Folder names not entered, added to `node_modules`, `.git`, `.github` |
 | `ignores` | `string[]` | `[]` | Repo-relative file globs skipped — the repository's own scope, added to the (empty) default |
 | `exportPath` | `string \| false` | `reports/architecture-overview.html` | Where the rule writes its HTML overview; `false` turns it off |
 | `indexPath` | `string \| false` | `.turbo/md-code/file-index.jsonl` | The shared file index; `false` turns the index gate off |
