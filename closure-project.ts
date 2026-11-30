@@ -33,7 +33,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { createTsProject, loadSourceFile } from "./entities/ast";
 import { SK } from "./entities/ast/tree";
-import { resolveImport, toRel } from "./utils/imports";
+import { resolveImport, toRel, type ResolveContext } from "./utils/imports";
 import type { Project, SourceFile } from "ts-morph";
 import type { Arch } from "./entities/architecture";
 
@@ -102,4 +102,48 @@ const openClosure = (abs: string, arch: Pick<Arch, "repoRoot" | "aliases">, repo
 	return project;
 };
 
-export { openClosure };
+// THE SAME WALK, as a list of files. `--files` narrows what a run reads to the
+// named paths, but an entity edge is judged against the file on the other side:
+// a named file's imports are part of the question, so the run reads them too —
+// the closure and nothing else (no walk over the repository, which is what made
+// `--files` cost a whole-repo parse).
+// The repo files one file imports that the walk has not seen yet: inside the repo,
+// resolved by the compiler, and never twice.
+const notYetRead = (
+	sf: SourceFile,
+	ctx: ResolveContext,
+	repoRoot: string,
+	known: ReadonlySet<string>,
+): string[] =>
+	sourcesOf(sf)
+		.map((source) => resolveImport(sf, source, ctx))
+		.map((rel) => (rel === null ? null : path.join(repoRoot, rel)))
+		.filter((abs): abs is string => abs !== null && abs.startsWith(repoRoot) && !known.has(abs));
+
+const closureFiles = (absFiles: readonly string[], arch: Pick<Arch, "repoRoot" | "aliases">): string[] => {
+	const repoRoot = arch.repoRoot ?? ".";
+	const project = createTsProject({ repoRoot, aliases: arch.aliases });
+	const known = new Set(absFiles);
+	const pending = [...absFiles];
+	const seen = new Set<string>();
+	const added: string[] = [];
+	while (pending.length > 0) {
+		const one = pending.pop();
+		if (one === undefined || seen.has(one)) continue;
+		seen.add(one);
+		const sf = readOne(project, one);
+		if (sf === null) continue;
+		// No scanned set to check the compiler's answer against: the walk is still
+		// growing the set it would be checked against, which is the point.
+		const ctx = { repoRoot, rel: toRel(repoRoot, one), aliases: arch.aliases };
+		for (const abs of notYetRead(sf, ctx, repoRoot, known)) {
+			known.add(abs);
+			added.push(abs);
+			pending.push(abs);
+		}
+	}
+
+	return added.sort();
+};
+
+export { openClosure, closureFiles, sourcesOf };

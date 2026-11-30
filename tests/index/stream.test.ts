@@ -238,7 +238,7 @@ describe("a run that streams its records", () => {
 		const one = fixture();
 		const out = scan(one, one.index);
 
-		expect(out?.stats.projectsOpened).toBe(1);
+		expect(out?.stats.projectsOpened).toBe(0);
 		expect(out?.stats.checksProjects).toBe(0);
 		expect(out?.stats.usageNames).toBeGreaterThan(0);
 	});
@@ -270,7 +270,7 @@ describe("a run that streams its records", () => {
 
 		// Four stored values, one file: the record, the pieces, the verdicts and the
 		// checker's answers the usage pass stored for it.
-		expect(after?.stats.pruned).toBe(4);
+		expect(after?.stats.pruned).toBe(3);
 		expect(gone).toHaveLength(1);
 		expect(gone[0].d).toBe(true);
 		expect(gone[0].x?.fa).toBeUndefined();

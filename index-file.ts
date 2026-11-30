@@ -102,11 +102,17 @@ type ScanArgs = {
 	projectOpen: boolean;
 };
 
+// The project a record that is neither held nor stored is read on: the file's own
+// closure. The whole repo is the one project a scan may not build — the checks read
+// what the extraction has already stored, and this is the fallback for a record the
+// index could not keep, not a way to re-read the repository.
+const fallbackProject = (args: ScanArgs, abs: string): Project => openClosure(abs, args.run.arch, args.run.repoFiles);
+
 // The record this check reads: read again by this run, stored by an earlier one, or
 // — when the index may not be written — still held by the extraction. A record that
 // cannot be read back at all is read again here rather than losing the answer.
-const recordFor = (args: ScanArgs, abs: string): FileRecord =>
-	args.kept.get(abs) ?? recordAt(args.index, abs) ?? readOne(abs, args.run, wholeRepoProject());
+const recordFor = (args: ScanArgs, abs: string, project: Project | null): FileRecord =>
+	args.kept.get(abs) ?? recordAt(args.index, abs) ?? readOne(abs, args.run, project ?? fallbackProject(args, abs));
 
 // Check one file against the state of this run and store its verdicts. The record
 // is dropped with the chunk it was read in: a check reads its OWN record and the
@@ -133,10 +139,9 @@ const storeVerdict = (args: ScanArgs, file: FileAt, record: FileRecord, parts: P
 // Check one file against the state of this run. The record is dropped with the
 // chunk it was read in: a check reads its OWN record and the registry (`bySlug`,
 // objects, entities per file), never another file's facts.
-const checkOne = (args: ScanArgs, file: FileAt, findings: Finding[]): boolean => {
-	const { run, projectOpen, index } = args;
-	const record = recordFor(args, file.abs);
-	const project = projectOpen ? wholeRepoProject() : null;
+const checkOne = (args: ScanArgs, file: FileAt, findings: Finding[], project: Project | null): boolean => {
+	const { run, index } = args;
+	const record = recordFor(args, file.abs, project);
 	// The file's record already carries its literals' places, and its checker
 	// answers come from the run's usage pass: nothing here needs this file's syntax.
 	const usage = index === null ? null : usageAt(index, file.abs);

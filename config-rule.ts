@@ -11,7 +11,6 @@ import { minimatch } from "minimatch";
 import { checkIndexed } from "./index-run";
 import { needsUsage } from "./pipeline-facts";
 import { primeUsageIndex } from "./usage-index";
-import { setUsageMode, usageMode, usageModeOf } from "./usage-mode";
 import { DEFAULT_IGNORE_DIRS } from "./utils/pattern";
 import { renderConfigError } from "./report/cli-report";
 import { isConfigError } from "./report/config-error-guard";
@@ -137,12 +136,10 @@ const bufferOf = (filePath: string, text: string | null): string | null => {
 	}
 };
 
-// Who answers `references` for this validation — the checker, unless the options
-// ask for the occurrence index, which needs the repo's name counts before the file
-// is read (and then never opens a project to ask the checker).
-const startUsage = (opts: RuleOptions, arch: Arch, repoRoot: string, repoFiles: string[]): void => {
-	setUsageMode(usageModeOf(opts.usage));
-	if (usageMode() === "index" && needsUsage(arch)) primeUsageIndex(repoRoot, repoFiles);
+// Who answers `references` for this validation — the occurrence index, which needs
+// the repo's name counts before the file is read (and never opens a project).
+const startUsage = (arch: Arch, repoRoot: string, repoFiles: string[]): void => {
+	if (needsUsage(arch)) primeUsageIndex(repoRoot, repoFiles);
 };
 
 // What the rule answers before it builds any state, or `null` when the check goes on.
@@ -218,7 +215,7 @@ const createChecked = (
 	// session that keeps it across validations would swallow the second report of an
 	// unchanged file, so it starts empty here — per validation, not per process.
 	dedupe.clear();
-	startUsage(opts, arch, repoRoot, repoFiles);
+	startUsage(arch, repoRoot, repoFiles);
 	const findings = checkIndexed(filePath, { arch, repoFiles, dedupe, index }, bufferOf(filePath, bufferText(context)));
 	// The report is the run's, not the file's: accumulate, write on the way out,
 	// into `exportPath`. `false` disables the file and leaves the findings to

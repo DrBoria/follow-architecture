@@ -16,6 +16,8 @@ import { toRel } from "./utils/imports";
 import { collectFiles } from "./utils/files";
 import { registryFromIndex } from "./index-file";
 import { openRun, useRegistrySource } from "./scan-run";
+import { DEFAULT_CHUNK } from "./config-project";
+import { DEFAULT_MEMORY_BUDGET } from "./memory-watch";
 import { handleOf, openFactsIndex, OUT_NAME, OUT_VERSION, PEERS_NAME, PEERS_VERSION, SECTION_NAME, SECTION_VERSION, type Index, type ScanScope } from "./fa-open";
 import { sectionGate } from "@md-code/utils/node/index-cache";
 import { isConfigError } from "./report/config-error-guard";
@@ -61,6 +63,12 @@ type RuleState = {
 	// about the file it was handed, never about the whole repo, so a lint run does
 	// not parse a section per file it already answered.
 	index: Index | null;
+	// How many files a run above the whole-repo limit reads at a time (`chunk`, or
+	// 50). Validated when the state is built.
+	chunk: number;
+	// The heap a run may spend, in MB (`memoryBudget`, or 512). Validated here for
+	// the same reason: a config object handed straight to the rule skips the schema.
+	memoryBudget: number;
 };
 
 // One state per repo root AND index setting: the same repo scanned with a
@@ -132,6 +140,30 @@ const barrelDepthOf = (opts: RuleOptions): number => {
 	return depth;
 };
 
+// How many files a run reads at a time above the whole-repo limit. The schema
+// refuses 0 and a fraction too, but a config object handed straight to the rule
+// never passes through it — the same reason `barrelDepth` is checked here.
+const chunkOf = (opts: RuleOptions): number => {
+	const chunk = opts.chunk;
+	if (chunk === undefined) return DEFAULT_CHUNK;
+	if (typeof chunk !== "number" || !Number.isInteger(chunk) || chunk < 1)
+		throw limitNotPositiveInteger({ key: "chunk", value: chunk });
+
+	return chunk;
+};
+
+// The heap a run may spend, in MB, as the rule option states it. A budget the schema
+// would refuse is refused here too — a config object handed straight to the rule
+// never passes through the schema.
+const memoryBudgetOf = (opts: RuleOptions): number => {
+	const budget = opts.memoryBudget;
+	if (budget === undefined) return DEFAULT_MEMORY_BUDGET;
+	if (typeof budget !== "number" || !Number.isInteger(budget) || budget < 1)
+		throw limitNotPositiveInteger({ key: "memoryBudget", value: budget });
+
+	return budget;
+};
+
 // Build the state for one repo root: the architecture, the scan scope and the
 // file list. The project over those files is opened on demand, by whichever
 // question needs syntax.
@@ -152,6 +184,11 @@ const buildState = (repoRoot: string, opts: RuleOptions): RuleState => {
 	arch.similarity = typeof opts.similarity === "number" ? opts.similarity : DEFAULT_SIMILARITY;
 	// How far a name may travel through barrels: the rule option, or the default.
 	arch.barrelDepth = barrelDepthOf(opts);
+	// How many files this repository's run reads at a time. Read here, where the
+	// rule's other numbers are read: a `chunk` that is not a positive integer is a
+	// config error, not a run that quietly reads the wrong amount.
+	const chunk = chunkOf(opts);
+	const memoryBudget = memoryBudgetOf(opts);
 	// ONE walk feeds the project, the file list and the facts: `references` asks
 	// who uses a name ACROSS files, so the project has to hold the repo.
 	const scanned = collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs });
@@ -165,6 +202,8 @@ const buildState = (repoRoot: string, opts: RuleOptions): RuleState => {
 		scanned,
 		repoFiles,
 		dedupe: new Map(),
+		chunk,
+		memoryBudget,
 		index: openFactsIndex({
 			root: repoRoot,
 			option: opts.indexPath,
@@ -289,5 +328,5 @@ const indexVerdict = (repoRoot: string, opts: RuleOptions, rel: string): IndexVe
 	return ready ? { state: "ready" } : { state: "cold" };
 };
 
-export { findRepoRoot, getRuleState, indexVerdict };
+export { findRepoRoot, getRuleState, indexVerdict, chunkOf, memoryBudgetOf };
 export type { RuleState };

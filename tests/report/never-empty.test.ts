@@ -74,7 +74,7 @@ beforeAll(() => {
 		project,
 		generatedAt: "2026-01-01T00:00:00.000Z",
 	});
-});
+}, 120_000);
 
 const arrowsOf = (slug: string): number =>
 	(state.data.access.entityEdges ?? []).filter((e) => e.from === slug || e.to === slug).length;

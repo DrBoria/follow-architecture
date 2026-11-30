@@ -22,6 +22,12 @@ type RuleOptions = Partial<RawArch> & {
 	// How many barrels a name may pass through before the walk that finds its
 	// declaring file stops and leaves the name on the module. Absent = 8.
 	barrelDepth?: number;
+	// How many files a run reads at a time above the whole-repo limit. The number
+	// is this repository's (a big one reads a bigger chunk); absent = 50.
+	chunk?: number;
+	// The heap a run may spend, in MB — never more than the heap Node was started
+	// with. Near it the run settles what it has read and carries on; absent = 512.
+	memoryBudget?: number;
 	ignoreDirs?: string[];
 	ignores?: string[];
 	exportPath?: string | false;
@@ -29,9 +35,6 @@ type RuleOptions = Partial<RawArch> & {
 	// one. Same values as `--index` on the command line: a path (absolute or
 	// repo-relative) or an off switch. Absent = the shared default.
 	indexPath?: string | false;
-	// Who answers `references`: the type checker (default, exact) or the occurrence
-	// index (cheap, approximate). The same choice as `--usage` on the command line.
-	usage?: "checker" | "index";
 	// Whether a cold index may start the one background warm of this workspace.
 	// `false` is the documented way out for a machine that must not spawn anything.
 	warmIndex?: boolean;
@@ -59,6 +62,18 @@ const RULE_SCHEMA = [
 						description:
 							"How many barrels a name may pass through while the rule looks for the file that declares it. Default 8; a deeper chain stops at the module, as before this walk existed.",
 					},
+					chunk: {
+						type: "integer",
+						minimum: 1,
+						description:
+							"How many files the index run reads at a time above the whole-repo limit (2 500 files), and how much of the repository it holds at once. Default 50; a bigger chunk reads faster and holds more.",
+					},
+					memoryBudget: {
+						type: "integer",
+						minimum: 1,
+						description:
+							"How much heap an index run may spend, in MB. Default 512 (`--max-old-space-size` decides it when the process was given a smaller one). Near the budget the run settles what it has read and carries on with less.",
+					},
 					ignoreDirs: { type: "array" },
 					ignores: { type: "array" },
 					exportPath: {
@@ -70,11 +85,6 @@ const RULE_SCHEMA = [
 						anyOf: [{ type: "string" }, { type: "boolean" }],
 						description:
 							"Where the shared repo index lives, relative to the repo root. Default `.turbo/md-code/file-index.jsonl`. `false` turns the index off.",
-					},
-					usage: {
-						enum: ["checker", "index"],
-						description:
-							"Who answers `references`: `checker` (default) asks the type checker on a project over the whole repository — exact; `index` counts identifier occurrences in the repo's text — faster and smaller, and wrong where two modules share a name.",
 					},
 					warmIndex: {
 						type: "boolean",

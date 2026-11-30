@@ -70,15 +70,12 @@ describe("CLI --files", () => {
 		expect(printed).not.toContain("### `services/backend/index.ts`");
 	});
 
-	it("skips files that do not exist", () => {
-		const { printed, code } = run([
-			"--config",
-			path.join(root, "architecture.json"),
-			"--files",
-			"services/backend/nope.ts",
-		]);
-		expect(code).toBe(0);
-		expect(printed).not.toContain("nope.ts");
+	it("refuses a --files name that matches nothing, instead of reporting 0 findings", () => {
+		// A config error is a sentence, not a report: `main` throws, the CLI's one
+		// guard prints it and exits 1.
+		expect(() =>
+			run(["--config", path.join(root, "architecture.json"), "--files", "services/backend/nope.ts"]),
+		).toThrow(/no file matches/);
 	});
 
 	it("without --files scans the whole tree", () => {
@@ -120,6 +117,21 @@ describe("CLI --barrel-depth", () => {
 
 	it("accepts a positive integer and runs", () => {
 		const { code } = run(["--config", "architecture.json", "--barrel-depth", "3"]);
+
+		expect(code).toBe(0);
+	});
+});
+
+describe("CLI --chunk", () => {
+	// Set by the rule from the ESLint config; the flag exists so a run started from
+	// the command line reads the same chunk the rule would have used.
+	it("refuses a chunk that is not a positive integer", () => {
+		expect(() => run(["--config", "architecture.json", "--chunk", "0"])).toThrow(/positive integer/);
+		expect(() => run(["--config", "architecture.json", "--chunk", "half"])).toThrow(/positive integer/);
+	});
+
+	it("accepts a positive integer and runs", () => {
+		const { code } = run(["--config", "architecture.json", "--chunk", "3"]);
 
 		expect(code).toBe(0);
 	});

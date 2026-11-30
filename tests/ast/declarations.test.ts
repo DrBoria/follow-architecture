@@ -9,6 +9,7 @@ import {
 	collectCandidates,
 	importNameModules,
 } from "../../entities/ast";
+import { primeUsageText } from "../../usage-index";
 
 let project;
 
@@ -19,6 +20,7 @@ beforeAll(() => {
 const factsFor = (code, rel = "a/x.ts", more = {}) => {
 	for (const [path, text] of Object.entries(more)) loadSourceFile(project, path, text);
 	const files = [rel, ...Object.keys(more)];
+	primeUsageText(new Map([[rel, code], ...Object.entries(more)]));
 	const sf = loadSourceFile(project, rel, code);
 	const importMap = importNameModules(sf, ".", {}, files);
 	const candidates = collectCandidates(sf, importMap, rel, ".");

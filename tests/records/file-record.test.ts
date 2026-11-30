@@ -189,9 +189,9 @@ describe("a file's facts as a record", () => {
 		const record = roundTrip(recordOf("src/alone.ts"));
 		const before = record.candidates.find((candidate) => candidate.name === "aloneHelper");
 
-		// The extraction asked nothing: an answer about every file cannot come from
-		// a project that holds one chunk.
-		expect(before?.references ?? null).toBeNull();
+		// The extraction asked the occurrence index, not a project: the answer is in
+		// the record, and the check reads it rather than asking again.
+		expect(before?.references).toEqual(expect.objectContaining({ total: 0 }));
 
 		const findings = flat(
 			checkRecord(record, {

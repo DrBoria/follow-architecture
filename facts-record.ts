@@ -26,8 +26,8 @@ import * as path from "node:path";
 import { createHash } from "node:crypto";
 import type { Project, SourceFile } from "ts-morph";
 import { collectFacts, needsUsage } from "./pipeline-facts";
-import { usageFor } from "./usage-pass";
-import { usageMode } from "./usage-mode";
+import { restoreUsage, usageFor } from "./usage-answers";
+import { ensureUsageIndex } from "./usage-index";
 import { classifyEntities } from "./code-entities/classify";
 import { projectEntityIndex, entityScope, objectsFor, fileObjects } from "./code-entities/project";
 import { checkTree } from "./entities/tree";
@@ -146,11 +146,10 @@ const extractFileFacts = (abs: string, run: { arch: Arch; project: Project; repo
 	// position it was found at, and the check restores what it needs by position.
 	const { arch, project, repoFiles } = run;
 	const capture = beginNotices();
-	// In `usage: checker` the answers are NOT asked for here: the run's usage pass
-	// asks them, and `checkRecord` puts them back (`applyUsage`). In `usage: index`
-	// they come from the occurrence index, which needs no project — so they are
-	// asked right here, and the run needs no usage pass at all.
-	const { ctx, candidates, fileFacts, text } = collectFacts(abs, arch, project, repoFiles, usageMode() === "index", true, run.text);
+	if (needsUsage(arch)) ensureUsageIndex(arch.repoRoot ?? ".", repoFiles);
+	// The answers come from the occurrence index, which needs no project — so they
+	// are asked right here, while the file's syntax is still open.
+	const { ctx, candidates, fileFacts, text } = collectFacts(abs, arch, project, repoFiles, true, true, run.text);
 
 	return {
 		rel: ctx.rel,
@@ -279,33 +278,27 @@ const classifyInto = (
 // it (CSS resolution, the object literals a rule resolves against) and to the
 // lookalike scan, which asks about OTHER files; `null` answers the rule layer
 // from the record alone.
-const checkRecord = (
-	record: FileRecord,
-	run: {
-		arch: Arch;
-		project: Project | null;
-		repoFiles: string[];
-		dedupe: SeenStore;
-		// The file's syntax, when the run still has it: the object literals a record
-		// offers are read from the AST once and kept as places. A record read back
-		// from the index already carries them.
-		sf?: SourceFile | null;
-		// The checker's answers for this file, from the run's usage pass. Absent when
-		// the config reads no usage fact or the index had none: the record's own
-		// `null`s stand.
-		usage?: Usage | null;
-	},
-): Parts => {
+// `sf`: the file's syntax, when the run still has it (the object literals a record
+// offers are read from the AST once and kept as places). `usage`: the `references`
+// answers, absent when the config reads no usage fact — the record's `null`s stand.
+type CheckRun = {
+	arch: Arch;
+	project: Project | null;
+	repoFiles: string[];
+	dedupe: SeenStore;
+	sf?: SourceFile | null;
+	usage?: Usage | null;
+};
+
+const checkRecord = (record: FileRecord, run: CheckRun): Parts => {
 	const { arch, project, repoFiles, dedupe } = run;
 	const ctx = recordContext(record, { arch, repoFiles, dedupe });
 	// `c.file` is the snapshot every candidate carries — one shared object, put
 	// back here so a record that went through JSON keeps the same answers.
 	for (const candidate of record.candidates) candidate.file = record.facts;
-	// The checker's answers are data now: put them back before anything reads a
-	// candidate, so every layer below sees the facts a live run would. A caller that
-	// holds this file's syntax and has no stored answer (the one-file path) has them
-	// asked right here: that is cheap for one file, and the indexed run never does it.
-	const usage = run.usage ?? (run.sf ? usageFor(run.sf, record.candidates, arch.repoRoot ?? ".") : null);
+	// The answers are data: asked here when the caller holds this file's syntax, and
+	// otherwise already in the record.
+	const usage = restoreUsage(run, arch, repoFiles) ?? (run.sf ? usageFor(run.sf, record.candidates, arch.repoRoot ?? ".") : null);
 	applyUsage(record.candidates, usage);
 	const { present, withEntities } = classifyInto(ctx, record.candidates, record.facts, { arch, repoFiles });
 	// The record keeps the CLASSIFIED pieces: they are what the project-wide index
@@ -333,7 +326,9 @@ const checkLive = (
 	run: { arch: Arch; project: Project; repoFiles: string[]; dedupe: SeenStore },
 ): Parts => {
 	const { arch, project, repoFiles, dedupe } = run;
-	const { ctx, candidates, fileFacts } = collectFacts(abs, arch, project, repoFiles, needsUsage(arch), false);
+	const needs = needsUsage(arch);
+	if (needs) ensureUsageIndex(arch.repoRoot ?? ".", repoFiles);
+	const { ctx, candidates, fileFacts } = collectFacts(abs, arch, project, repoFiles, needs, false);
 	for (const candidate of candidates) candidate.file = fileFacts;
 	const { present, withEntities } = classifyInto(ctx, candidates, fileFacts, { arch, repoFiles });
 	const parts: Parts = { before: [], nodes: [], after: [] };

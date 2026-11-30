@@ -22,12 +22,15 @@ type Args = {
 	// `--index <path|off>`: where the shared repo index lives, or `off` for a run
 	// that neither reads nor writes one. Absent = the shared default.
 	index: string | undefined;
-	// `--usage <checker|index>`: who answers `references` — the type checker
-	// (default, exact) or the occurrence index (cheap, approximate).
-	usage: string | undefined;
 	// `--barrel-depth <n>`: how many barrels a name may pass through while the run
 	// looks for the file that declares it. Absent = the engine's default (8).
 	barrelDepth: string | undefined;
+	// `--chunk <n>`: how many files a run reads at a time above the whole-repo
+	// limit. Set by the rule from its `chunk` option; absent = 50.
+	chunk: string | undefined;
+	// `--memory-budget <mb>`: the heap a run may spend before it settles early.
+	// Set by the rule from its `memoryBudget` option; absent = 512.
+	memoryBudget: string | undefined;
 	help: boolean;
 };
 
@@ -41,8 +44,9 @@ type ValueKey =
 	| "out"
 	| "cwd"
 	| "index"
-	| "usage"
-	| "barrelDepth";
+	| "barrelDepth"
+	| "chunk"
+	| "memoryBudget";
 
 // Every option that takes a following value, mapped to the field it fills.
 const VALUE_FLAGS: Record<string, ValueKey> = {
@@ -54,8 +58,9 @@ const VALUE_FLAGS: Record<string, ValueKey> = {
 	"--out": "out",
 	"--cwd": "cwd",
 	"--index": "index",
-	"--usage": "usage",
 	"--barrel-depth": "barrelDepth",
+	"--chunk": "chunk",
+	"--memory-budget": "memoryBudget",
 };
 
 // Apply one `--flag VALUE` option, consuming the value at `i + 1`. A list option
@@ -103,8 +108,9 @@ const parseArgs = (argv: string[]): Args => {
 		check: false,
 		cwd: null,
 		index: undefined,
-		usage: undefined,
 		barrelDepth: undefined,
+		chunk: undefined,
+		memoryBudget: undefined,
 		help: false,
 	};
 	for (let i = 0; i < argv.length; i += 1) {

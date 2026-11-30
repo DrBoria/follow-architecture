@@ -24,7 +24,7 @@
 // one process: a run is a NAMED entry (one per repo root), and the rule hands its
 // project in instead of letting this module open a second copy.
 
-import { openProject } from "./config-project";
+import { openProject, resetChunkProjects } from "./config-project";
 import type { Project } from "ts-morph";
 import type { Arch } from "./entities/architecture";
 import type { ProjectEntityIndex } from "./code-entities/project";
@@ -55,6 +55,9 @@ const openRun = (next: {
 	whole?: Project | null;
 }): void => {
 	openedProjects = 0;
+	// How many chunk projects this RUN opened: a run is the unit the counter
+	// describes, and a new run has opened none.
+	resetChunkProjects();
 	const known = runs.get(next.repoRoot);
 	if (known && known.absFiles === next.absFiles) {
 		current = known;

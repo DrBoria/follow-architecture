@@ -38,9 +38,7 @@ import { classFact } from "./classes";
 import { typeFact, isTypeNode } from "./types";
 import { enumFact, isEnumNode } from "./enums";
 import { kindOf } from "./kind";
-import { usageFact } from "./usage";
 import { usageFromIndex } from "../../usage-index";
-import { usageMode } from "../../usage-mode";
 import { commentsOf, releaseComments } from "./comments";
 import type { LooseNode } from "./loose";
 import type { Candidate } from "@md-code/follow-architecture/entities/facts";
@@ -64,17 +62,13 @@ const usageOf = (
 	name: string | null = null,
 ): { references: Candidate["references"]; implementations: Candidate["implementations"] } => {
 	if (!usage) return { references: null, implementations: null };
-	// The cheap source counts occurrences of the NAME in the repo's text; the exact
-	// one asks the checker. Both answer only for a published name.
-	if (usageMode() === "index") {
-		const rel = repoRelative(sf.getFilePath(), repoRoot) ?? sf.getBaseName();
+	// The occurrence index counts uses of the NAME in the repo's text: it answers
+	// only for a published name, and `implementations` stays unknown.
+	const rel = repoRelative(sf.getFilePath(), repoRoot) ?? sf.getBaseName();
 
-		const declared = name ?? nameOf(node);
+	const declared = name ?? nameOf(node);
 
-		return { references: usageFromIndex(declared, rel, isExported(node), node.getKindName()), implementations: null };
-	}
-
-	return usageFact(node, sf, { exported: isExported(node), relOf: (p) => repoRelative(p, repoRoot) ?? p });
+	return { references: usageFromIndex(declared, rel, isExported(node), node.getKindName()), implementations: null };
 };
 
 // The name a candidate carries: a function-like node answers its own (an arrow

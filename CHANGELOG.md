@@ -5,6 +5,27 @@ All notable changes to `@md-code/follow-architecture` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Changed
+
+- The index run no longer holds the whole repository. **Every** run reads `chunk` files at a time (default 50) — a project of the chunk plus the repo files that chunk imports directly, dropped before the next chunk opens — so nothing about a run depends on how big the repository is. The numbers are the rule's `chunk` and `memoryBudget` options (ESLint config), `--chunk <n>` and `--memory-budget <mb>` on the command line.
+- `references` (and `implementations`) are answered from the occurrence index in every run, never from a project over the whole repository: one text scan per cold run, a lookup per declaration, the answer stored in the record (`fa-usage`) and read back by a warm run. A rule about an unused export therefore reports the same thing on 5 files and on 20 000.
+- The scan pass is chunked the same way: the checks of a chunk share one project, and the next chunk opens its own.
+- Each chunk's records are settled to the index before the next chunk is read, so a run that dies keeps everything it finished and the next run reads only the rest. Near the memory budget (80 % of it) the run settles what it has, says so on stderr, and carries on.
+- The extraction prints one progress line per chunk on stderr (`index: 1200 / 9400 files read`) and one line per settle (`index: flushed at 412 MB of 512 (index, src/a.ts) read=1200 total=9400`).
+- `--files <path>` narrows the walk itself: only those paths are enumerated and read (plus the repo files they import), instead of walking the whole repository and filtering afterwards. `ignores` and `--ignore` are applied while enumerating, before any file is parsed.
+
+### Removed
+
+- The `usage` option and the `--usage` flag. There was only ever one answer worth trusting in a run that cannot hold the repository, and a mode whose findings depend on the machine's memory is not a mode.
+
+### Fixed
+
+- A run of a large repository died of memory (`Reached heap limit` / exit code 134) after reading everything and saving nothing; the work it did now survives, and the restart continues from it.
+- `--index off` on a repository above the limit built the whole-repo project for every reported file: it now checks a file in a project of its own closure, as the ESLint rule already did.
+- A scan of more than 20 000 files with no `--ignore` at all prints one notice on stderr naming the ESLint config — a missing scope, not a finding.
+
 ## [0.3.5] - 2026-11-29
 
 ### Changed

@@ -47,6 +47,11 @@ type FlatConfigBlock = {
 };
 
 type WithOptions = {
+	// How many files a run reads at a time above the whole-repo limit; the rule
+	// option of the same name, default 50.
+	chunk?: number;
+	// The heap a run may spend, in MB; the rule option of the same name, default 512.
+	memoryBudget?: number;
 	/** Repo-relative globs this repository does not put under the contract. */
 	ignores?: readonly string[];
 	/** The shared repo index the rule reads, or `false` to run without one. */
@@ -67,10 +72,15 @@ const ruleBlock = (options: RuleOptions): FlatConfigBlock => ({
 // block (what ESLint skips before a file is even parsed). One list, one returned
 // config array.
 const withOptions = (options: WithOptions = {}): FlatConfigBlock[] => {
-	const { ignores = [], indexPath, overview = false, config = DEFAULT_CONFIG_FILE } = options;
+	const { ignores = [], indexPath, overview = false, config = DEFAULT_CONFIG_FILE, chunk, memoryBudget } = options;
 	const ruleOptions: RuleOptions = { config, ignores: [...ignores] };
 
 	if (indexPath !== undefined) ruleOptions.indexPath = indexPath;
+	// Left out when unset: the rule's default is the number, and a config that never
+	// mentions the chunk should not look like one that chose 50.
+	if (chunk !== undefined) ruleOptions.chunk = chunk;
+	// Same reason: unset means the default, not a chosen 512.
+	if (memoryBudget !== undefined) ruleOptions.memoryBudget = memoryBudget;
 	ruleOptions.exportPath = overview;
 
 	return [ ...(ignores.length ? [{ ignores: [...ignores] }] : []), ruleBlock(ruleOptions) ];

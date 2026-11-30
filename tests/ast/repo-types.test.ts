@@ -10,6 +10,7 @@ import {
 	importNameModules,
 	type Candidate,
 } from "../../entities/ast";
+import { primeUsageText } from "../../usage-index";
 
 // THE PROGRAM'S RESOLUTION HOST decides which module a name points at. It
 // refuses packages (`node_modules`), because a dependency's `.d.ts` describes a
@@ -43,6 +44,7 @@ const factsOf = (code: string, extra: Record<string, string> = {}) => {
 	for (const [rel, text] of Object.entries(extra)) loadSourceFile(project, rel, text);
 	const sf = loadSourceFile(project, "src/use.ts", code);
 	const importMap = importNameModules(sf, ".", {}, FILES);
+	primeUsageText(new Map([["src/types.ts", TYPES], ["src/use.ts", code], ...Object.entries(extra)]));
 
 	return collectFileFacts(sf, {
 		rel: "src/use.ts",

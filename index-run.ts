@@ -34,12 +34,12 @@
 
 import {
 	finish,
-	keepFacts,
 	openFactsIndex,
 	prune,
 	readLight,
 	pieceFiles,
 	readPeers,
+	recordAt,
 	scanChunks,
 	settle,
 	type Index,
@@ -47,17 +47,20 @@ import {
 	type ScanScope,
 } from "./fa-index";
 import { namedEntitySlugs } from "./rules";
-import { namesCodeEntity, slimmable, type FileRecord } from "./facts-record";
-import { adoptEntityIndex, projectsOpened, wholeRepoProject } from "./scan-run";
+import { namesCodeEntity, type FileRecord } from "./facts-record";
+import { adoptEntityIndex, projectsOpened } from "./scan-run";
+import { chunkProjectsOpened, openChunkProject } from "./config-project";
+import { readZone, type ZoneArgs } from "./index-read";
+import { memoryWatch, type MemoryWatch } from "./memory-watch";
 import { replayNotices } from "./report/notices";
 import { extendZone, zoneOf } from "./index-zone";
-import { runUsagePass } from "./usage-pass";
-import { prepareUsage } from "./usage-prepare";
-import { addPieces, addSummary, checkOne, emptyRegistry, readOne, type ScanArgs } from "./index-file";
-import { summaryOf } from "./fa-values";
+import { primeUsageIndex } from "./usage-index";
+import { needsUsage } from "./pipeline-facts";
+import { addPieces, addSummary, checkOne, emptyRegistry, type ScanArgs } from "./index-file";
 import type { Arch } from "./entities/architecture";
 import type { Finding } from "./entities/findings";
 import type { ProjectEntityIndex } from "./code-entities/project";
+import type { Project } from "ts-morph";
 import type { SeenStore } from "./utils/seen";
 
 type RunArgs = {
@@ -70,8 +73,13 @@ type RunArgs = {
 	// Only these files are REPORTED (`--files`). The rest still feed the index and
 	// the project-wide answers, exactly as in a full scan.
 	shouldCheck?: ((abs: string) => boolean) | null;
-	// Who answers `references`: the checker (default) or the occurrence index.
-	usage?: string;
+	// How many files the zone is read in at a time above the whole-repo limit.
+	// `chunk` in the ESLint config, `--chunk` on the command line, or 50.
+	chunk?: number;
+	// The heap this run may spend, in MB: `memoryBudget` in the ESLint config,
+	// `--memory-budget` on the command line, or the heap Node was started with.
+	// Near it the run settles what it holds and carries on.
+	memoryBudget?: number;
 };
 
 type RunStats = {
@@ -90,60 +98,21 @@ type RunStats = {
 	// A compaction the write asked for and did not get: the records landed and the
 	// file keeps its size. Said once, apart from `warning`.
 	compactionWarning: string | null;
-	// The usage pass: files it asked about, and the names an answer was stored for.
+	// The files this run asked the occurrence index about, and the names an answer
+	// was stored for.
 	usageFiles: number;
 	usageNames: number;
 	// Whole-repo projects this run built, and how many the checks built (must be 0).
 	projectsOpened: number;
 	checksProjects: number;
+	// Chunk projects this run built: zero below the whole-repo limit.
+	chunkProjects: number;
+	// Times the run found itself near its budget and settled early: zero on a repo
+	// that fits in the heap it was given.
+	flushes: number;
 };
 
 type RunOut = { findings: Finding[]; stats: RunStats };
-
-// Read the zone again, store it and hand it to the registry. Both sections are
-// written as each chunk fills up: the loop below never holds more than one chunk
-// of records, whichever way the zone grew.
-type ZoneArgs = {
-	run: RunArgs;
-	index: Index;
-	light: Map<string, Light>;
-	// Whether the registry needs the pieces of other files (`bySlug`, the `entity`
-	// scope). False for a config that never names a code entity — then the pieces
-	// are only ever read back one file at a time, by the check of that file.
-	pieces: boolean;
-	// Records of a run that may not write (a damaged index): kept only so the
-	// checks of this run can run at all.
-	kept: Map<string, FileRecord>;
-	registry: ProjectEntityIndex;
-	absOf: ReadonlyMap<string, string>;
-};
-
-// A record is read on the SAME project the checks use — the whole repo. Every
-// fact that depends on type resolution (`parameters[].type`, an assignment's
-// presence, a call's resolved module) has one answer per program, and a project
-// holding only part of the repo gives a different one: `--index off` would then
-// report findings the index cannot reproduce. The chunked project this run used
-// before is gone for that reason.
-const extractZone = (args: ZoneArgs, zone: ReadonlySet<string>): number => {
-	const { run, index, light, kept, registry, pieces } = args;
-	let extracted = 0;
-	for (const rel of zone) {
-		const abs = args.absOf.get(rel);
-		if (abs === undefined) continue;
-		const record = slimmable(readOne(abs, run, wholeRepoProject()));
-		extracted += 1;
-		const summary = summaryOf(record);
-		addSummary(registry, abs, record.rel, summary);
-		if (pieces) addPieces(registry, record.candidates);
-		const fresh: Light = { findings: null, notices: [...record.notices], summary };
-		// The lookalike answer of a fresh file is asked live in the scan pass; the
-		// verdicts are written there, once they exist.
-		if (!keepFacts(index, abs, record, fresh)) kept.set(abs, record);
-		light.set(abs, fresh);
-	}
-
-	return extracted;
-};
 
 // Nothing to recompute: the verdicts of this file were derived from these very
 // facts in an earlier run, and the zone says no change reached it.
@@ -157,7 +126,7 @@ const replayStored = (entry: Light | undefined, findings: Finding[]): boolean =>
 
 // One file, checked and — when this run read it again or its verdicts are missing
 // — written back at once.
-const scanOne = (args: ScanArgs, at: number, findings: Finding[]): boolean => {
+const scanOne = (args: ScanArgs, at: number, findings: Finding[], project: Project | null): boolean => {
 	const { run, light, absFiles, live } = args;
 	const abs = absFiles[at];
 	const entry = light.get(abs);
@@ -171,17 +140,33 @@ const scanOne = (args: ScanArgs, at: number, findings: Finding[]): boolean => {
 	const fresh = live.has(run.repoFiles[at]);
 	if (!fresh && replayStored(entry, findings)) return false;
 
-	return checkOne(args, { abs, entry, fresh }, findings);
+	return checkOne(args, { abs, entry, fresh }, findings, project);
 };
 
 // The scan itself: one pass in scan order, so the dedupe store, the folder
 // counters and the entity scope see every file in the order a cold run saw them —
 // and the index is opened once per chunk of files, not once per file.
-const scanAll = (args: ScanArgs): { findings: Finding[]; written: number } => {
+// The project the checks of one chunk share: a project of the chunk, dropped when
+// the next chunk begins, so the scan holds one chunk of syntax and no more. Never
+// the whole repo — the checks read facts the extraction already stored, and the one
+// question that needs every file (`references`) was asked before this pass. Null
+// when nothing in this run needs syntax at all.
+const chunkProject = (args: ScanArgs, from: number, to: number): Project | null => {
+	if (!args.projectOpen) return null;
+
+	return openChunkProject(args.run.arch.repoRoot ?? ".", args.absFiles.slice(from, to), args.run.arch, args.run.repoFiles);
+};
+
+const scanAll = (args: ScanArgs, watch: MemoryWatch): { findings: Finding[]; written: number } => {
 	const findings: Finding[] = [];
 	let written = 0;
 	scanChunks(args.index, args.absFiles, (from, to) => {
-		for (let at = from; at < to; at += 1) if (scanOne(args, at, findings)) written += 1;
+		const project = chunkProject(args, from, to);
+		for (let at = from; at < to; at += 1) if (scanOne(args, at, findings, project)) written += 1;
+		// The same look at the heap the read pass takes: a chunk of the scan is where
+		// a big repository spends its memory, and the write of this chunk is already
+		// done — the line only says where the run was when it got there.
+		watch.at("scan", args.absFiles[to - 1] ?? null, { written });
 	});
 
 	return { findings, written };
@@ -219,11 +204,36 @@ const lightIndex = (args: {
 	return { registry, pieces, kept: new Map(), known: new Set(light.keys()), depsOf: (abs) => light.get(abs)?.summary.deps ?? [] };
 };
 
+// The usage stat: files of the zone the index holds an answer for, and how many
+// names those answers cover. Reading a section back is what a check does anyway.
+// The answer lives in the RECORD now (the extraction asked it), so the stat is
+// read back after the zone is written: a name is counted only where an answer was
+// actually stored.
+const usageCounts = (index: Index, zone: ReadonlySet<string>, absOf: ReadonlyMap<string, string>): { files: number; answered: number } => {
+	let files = 0;
+	let answered = 0;
+	for (const rel of zone) {
+		const abs = absOf.get(rel);
+		if (abs === undefined) continue;
+		const record = recordAt(index, abs);
+		if (record === null) continue;
+		const asked = record.candidates.filter((candidate) => candidate.references != null).length;
+		if (asked === 0) continue;
+		files += 1;
+		answered += asked;
+	}
+
+	return { files, answered };
+};
+
 // null means "this run may not use an index" — the caller then takes the plain
 // path, which remembers nothing and reads every file.
 const runIndexed = (run: RunArgs): RunOut | null => {
 	const root = run.arch.repoRoot ?? ".";
-	prepareUsage(run.usage, root, run.repoFiles);
+	// `references` is a statement about every file, so the names are counted over
+	// the whole repo before the first file is read: an answer must not depend on
+	// which chunk a run happened to read first.
+	if (needsUsage(run.arch)) primeUsageIndex(root, run.repoFiles);
 	const index = openFactsIndex({ root, option: run.option, arch: run.arch, scope: run.scope });
 	if (index === null) return null;
 
@@ -232,22 +242,22 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 	const light = readLight(index, run.absFiles);
 	const absOf = new Map(run.repoFiles.map((rel, at): [string, string] => [rel, run.absFiles[at]]));
 	const { zone, stale } = zoneOf({ index, light, absFiles: run.absFiles, repoFiles: run.repoFiles, root });
+	const watch = memoryWatch(run.memoryBudget);
 	const { registry, pieces, kept, known, depsOf } = lightIndex({ index, light, absFiles: run.absFiles, repoFiles: run.repoFiles, arch: run.arch });
-	const zoneArgs: ZoneArgs = { run, index, light, pieces, kept, registry, absOf };
-	let extracted = extractZone(zoneArgs, zone);
-	extracted += extendZone({ zone, known, depsOf, absOf, repoFiles: run.repoFiles }, (paths) => extractZone(zoneArgs, paths));
+	const zoneArgs: ZoneArgs = { run, index, light, pieces, kept, registry, absOf, progress: { read: 0, total: zone.size }, watch };
+	let extracted = readZone(zoneArgs, zone);
+	extracted += extendZone({ zone, known, depsOf, absOf, repoFiles: run.repoFiles }, (paths) => readZone(zoneArgs, paths));
 	// The depth cache answers a question about a file's TEXT, and every answer is
 	// already in a record: dropped here, so the scan pass does not keep the
 	// candidates of every file the extraction happened to look at.
 	delete run.arch.depthCache;
 	// Everything extracted is on disk before the checks read it back.
 	settle(index);
-	// THE CHECKER'S ANSWERS, asked once: one project over the whole repo, the zone's
-	// published names only. The records in the zone carry no answer yet; every later
-	// check of them reads one from the index instead of opening a project.
-	const usage = runUsagePass({ run, index, zone, absOf });
-	// The answers are on disk before the first check reads one: a chunk that reads
-	// the section would otherwise see a value still queued in this process.
+	// The zone's answers came from the occurrence index as each record was written
+	// (no project, no whole-repo parse), so what is left is to count them: the stat
+	// is read by the report, and a name is only counted when an answer was stored.
+	const usage = usageCounts(index, zone, absOf);
+	// The answers are on disk before the first check reads one.
 	settle(index);
 	// A file whose facts are stored but whose verdicts never landed (a run that
 	// stopped between the two) is checked without being read again.
@@ -256,18 +266,21 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 	// Counted from here: a project built AFTER this point would be a second parse of
 	// the repo for a question the pass has already answered.
 	const beforeChecks = projectsOpened();
-	const scanned = scanAll({
-		run,
-		index,
-		light,
-		kept,
-		absFiles: run.absFiles,
-		live: zone,
-		// The lookalike question and the css templates a re-read file carries are the
-		// two things that still need syntax in the checks; the checker's answers are
-		// already stored and read as data.
-		projectOpen: zone.size > 0 || partial,
-	});
+	const scanned = scanAll(
+		{
+			run,
+			index,
+			light,
+			kept,
+			absFiles: run.absFiles,
+			live: zone,
+			// The lookalike question and the css templates a re-read file carries are
+			// the two things that still need syntax in the checks; the checker's answers
+			// are already stored and read as data.
+			projectOpen: zone.size > 0 || partial,
+		},
+		watch,
+	);
 	const done = finish(index);
 	// A run that has the whole file list is the one that can tombstone the rest.
 	const pruned = prune(index, run.absFiles);
@@ -292,6 +305,11 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 			// Whole-repo projects this run built, and how many of them the checks built.
 			projectsOpened: projectsOpened(),
 			checksProjects: projectsOpened() - beforeChecks,
+			// Zero below the limit: above it, one per chunk the zone was read in and
+			// one per chunk of the scan.
+			chunkProjects: chunkProjectsOpened(),
+			// Near-budget settles: each one is a line on stderr, and both passes count.
+			flushes: watch.flushes,
 			// Read after the prune: a flush there can be the one that deferred.
 			compactionWarning: index.compactionWarning,
 		},

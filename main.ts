@@ -9,12 +9,14 @@ import { normalizeEntities } from "./code-entities/entities";
 import { normalizeRule } from "./rules/normalize";
 import { normalizeAliases } from "./aliases";
 import { checkFile } from "./pipeline";
-import { runIndexed, type RunStats } from "./index-run";
-import { prepareUsage } from "./usage-prepare";
+import { runIndexed, type RunOut, type RunStats } from "./index-run";
+import { primeUsageIndex } from "./usage-index";
+import { needsUsage } from "./pipeline-facts";
 import { compactionLine } from "./fa-store";
 import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "./utils/pattern";
 import { renderReport, renderNotices } from "./report/cli-report";
 import { openRun, endRun, wholeRepoProject } from "./scan-run";
+import { closureFiles, openClosure } from "./closure-project";
 import { takeNotices } from "./report/notices";
 import { collectOverviewData as collectRaw, writeOverview as writeRaw } from "./report/user-report";
 import { toRel } from "./utils/imports";
@@ -36,6 +38,20 @@ import type { RuleOptions } from "./config-options";
 // (`entities/overview`), so the rule path and the CLI hand it the same shape.
 const collectOverviewData = collectRaw;
 const writeOverview = writeRaw;
+
+// A scan of more files than this, with no `--ignore` given at all, is more likely a
+// missing scope than a repository that size: the run says so once. A repository's
+// ignores live in its ESLint config, and a run without them reads every file of
+// every folder. A notice on stderr, never a finding — the answer is a flag, not a
+// defect in the code.
+const UNSCOPED_NOTICE = 20000;
+
+const unscopedNotice = (args: Args, scanned: readonly string[]): void => {
+	if (args.ignore.length > 0 || scanned.length <= UNSCOPED_NOTICE) return;
+	console.error(
+		`follow-architecture: scanning ${scanned.length} files with no scope — pass the repository's ignores (see the ESLint config) if this is not what you meant`,
+	);
+};
 
 // The nodes section as a list — the shared list-or-map walk, the same one the
 // tree builder reads.
@@ -68,6 +84,7 @@ const TOOL_KEYS = new Set<string>([
 	"exts",
 	"similarity",
 	"barrelDepth",
+	"chunk",
 	"ignoreDirs",
 	"ignores",
 	"exportPath",
@@ -203,6 +220,29 @@ const loadArchitecture = (config: string | RawArch | RuleOptions | null | undefi
 	return naming(file, () => buildArchitecture(parseArchitecture(readConfigText(file), file)));
 };
 
+// `--chunk <n>`: how many files a run above the whole-repo limit reads at a time.
+// The user-facing place for this number is the ESLint config (`chunk`); the flag
+// carries the same number to a run started from the command line.
+const chunkArg = (raw: string | undefined): number | undefined => {
+	if (raw === undefined) return undefined;
+	const chunk = Number(raw);
+	if (!Number.isInteger(chunk) || chunk < 1) throw configError.limitNotPositiveInteger({ key: "--chunk", value: raw });
+
+	return chunk;
+};
+
+// `--memory-budget <mb>`: how much heap a run may spend before it settles early and
+// carries on. The user-facing place for this number is the ESLint config
+// (`memoryBudget`); the flag carries the same number to a run started from the CLI.
+const memoryBudgetArg = (raw: string | undefined): number | undefined => {
+	if (raw === undefined) return undefined;
+	const budget = Number(raw);
+	if (!Number.isInteger(budget) || budget < 1)
+		throw configError.limitNotPositiveInteger({ key: "--memory-budget", value: raw });
+
+	return budget;
+};
+
 // `--barrel-depth <n>`: a positive integer, or the reader is told why not.
 const barrelDepthArg = (raw: string): number => {
 	const depth = Number(raw);
@@ -272,6 +312,29 @@ const outsideOf = (
 	inside: ReadonlySet<string>,
 ): readonly { abs: string; rel: string }[] => pipe(files, filter((f) => shouldCheck(f.rel) && !inside.has(f.abs)));
 
+// THE PROJECT FOR THE FILES THE INDEX DOES NOT COVER — and, with no usable index,
+// for every file. Below the limit it is the whole repo; above it that project is
+// the memory a run of a large repository may not spend, so the file is checked in a
+// project of its own closure, which is what the rule does for a file the index
+// cannot answer for. (`--index off` on a large repo used to die here, on the
+// project this used to build unconditionally.)
+const plainFindings = (
+	files: readonly { abs: string; rel: string }[],
+	run: { arch: Arch; repoFiles: string[]; shouldCheck: (rel: string) => boolean; scanned: readonly string[] },
+	indexed: RunOut | null,
+	dedupe: SeenStore,
+): Finding[] => {
+	// `--files` may name a file outside the scan scope: that one is checked the
+	// plain way, exactly as before.
+	const named = indexed === null ? files : outsideOf(files, run.shouldCheck, new Set(run.scanned));
+
+	return pipe(
+		named,
+		filter((f) => run.shouldCheck(f.rel)),
+		flatMap((f) => checkFile(f.abs, run.arch, openClosure(f.abs, run.arch, run.repoFiles), run.repoFiles, dedupe)),
+	);
+};
+
 const runFindings = (
 	files: readonly { abs: string; rel: string }[],
 	run: {
@@ -281,7 +344,8 @@ const runFindings = (
 		scanned: readonly string[];
 		scope: ScanScope;
 		index: string | undefined;
-		usage: string | undefined;
+		chunk: number | undefined;
+		memoryBudget: number | undefined;
 	},
 ): { findings: Finding[]; orphans: string[] } => {
 	const dedupe: SeenStore = new Map();
@@ -304,33 +368,17 @@ const runFindings = (
 		absFiles: run.scanned,
 		scope: run.scope,
 		option: run.index,
-		usage: run.usage,
+		chunk: run.chunk,
+		memoryBudget: run.memoryBudget,
 		dedupe,
 		shouldCheck: (abs) => reported.has(toRel(run.arch.repoRoot ?? ".", abs)),
 	});
 	if (indexed !== null) reportIndex(indexed.stats, run.index);
-	// Who answers `references`, and — for the plain path below, which reads every
-	// file — the name counts that answer it without a project.
-	prepareUsage(run.usage, run.arch.repoRoot ?? ".", run.repoFiles);
-	const project = wholeRepoProject();
-	// `--files` may name a file outside the scan scope: that one is checked the
-	// plain way, exactly as before.
-	const inside = new Set(run.scanned);
-	const outside = indexed === null ? [] : outsideOf(files, run.shouldCheck, inside);
-	const findings =
-		indexed !== null
-			? [
-					...indexed.findings,
-					...pipe(
-						outside,
-						flatMap((f) => checkFile(f.abs, run.arch, project, run.repoFiles, dedupe)),
-					),
-				]
-			: pipe(
-					files,
-					filter((f) => run.shouldCheck(f.rel)),
-					flatMap((f) => checkFile(f.abs, run.arch, project, run.repoFiles, dedupe)),
-				);
+	// Who answers `references` for the plain path below, which reads every file: the
+	// name counts that answer it without a project.
+	if (needsUsage(run.arch)) primeUsageIndex(run.arch.repoRoot ?? ".", run.repoFiles);
+	const plain = plainFindings(files, run, indexed, dedupe);
+	const findings = indexed === null ? plain : [...indexed.findings, ...plain];
 	const orphans = pipe(
 		files,
 		filter((f) => !run.shouldCheck(f.rel)),
@@ -421,7 +469,7 @@ const main = (argv: string[]): number => {
 	const args = parseArgs(argv);
 	if (args.help) {
 		console.log(
-			"usage: follow-architecture [--config <path>] [--ext <.ext>]... [--ignore <glob>]... [--ignore-dir <name>]... [--files <path>]... [--out <path>] [--overview [path]] [--index <path|off>] [--usage <checker|index>] [--barrel-depth <n>] [--check]",
+			"usage: follow-architecture [--config <path>] [--ext <.ext>]... [--ignore <glob>]... [--ignore-dir <name>]... [--files <path>]... [--out <path>] [--overview [path]] [--index <path|off>] [--barrel-depth <n>] [--chunk <n>] [--memory-budget <mb>] [--check]",
 		);
 
 		return 0;
@@ -435,6 +483,12 @@ const main = (argv: string[]): number => {
 	// option (`--barrel-depth`, the rule's `barrelDepth`), never a config section:
 	// where a name is judged is the law, not a per-repo budget.
 	if (args.barrelDepth !== undefined) arch.barrelDepth = barrelDepthArg(args.barrelDepth);
+	// How many files a run reads at a time above the whole-repo limit: set by the
+	// rule from the ESLint config (`chunk`), carried here as `--chunk`.
+	const chunk = chunkArg(args.chunk);
+	// How much heap a chunked run may spend before it settles early: the rule's
+	// `memoryBudget`, carried here as `--memory-budget`.
+	const memoryBudget = memoryBudgetArg(args.memoryBudget);
 	const shouldCheck = matchers(arch);
 	// Scan scope is the TOOL's: its defaults, extended by `--ext`, never by the
 	// architecture (which describes code, not how to find it).
@@ -446,11 +500,19 @@ const main = (argv: string[]): number => {
 	const ignoreGlobs = [...new Set([...DEFAULT_IGNORE_PATHS, ...(args.ignore ?? [])])];
 	// ONE walk: the scan list, the repo file list and the ts-morph project are the
 	// same set of files. `references` asks who uses a name ACROSS files.
-	const scanned = collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs });
+	// `--files` narrows the WALK, not only the report: asking for one folder used to
+	// walk the whole repository first and read every file of it into a project, which
+	// is the memory a run on a big repository cannot spend to answer a question about
+	// a small part of it.
+	const named = collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs, roots: args.files });
+	if (args.files?.length && named.length === 0) throw configError.noSuchFiles({ asked: args.files });
+	// The named files are what the run REPORTS; their imports are what it has to
+	// know to judge an edge, so the closure is scanned with them.
+	const scanned = args.files?.length ? [...named, ...closureFiles(named, arch)].sort() : named;
 	// The scan's file list decides which project holds what: per-file work reads the
 	// shards this run opens, whole-repo questions read the one project over `scanned`.
 	openRun({ repoRoot, arch, absFiles: scanned });
-	const collected = collectedFiles(repoRoot, scanned, args.files);
+	const collected = collectedFiles(repoRoot, named, args.files);
 	// `repoFiles` is the FULL repo file list (for import resolution and folder
 	// facts), even when `--files` restricts which files are CHECKED.
 	const repoFiles = pipe(
@@ -465,8 +527,10 @@ const main = (argv: string[]): number => {
 		scanned,
 		scope,
 		index: args.index,
-		usage: args.usage,
+		chunk,
+		memoryBudget,
 	});
+	unscopedNotice(args, scanned);
 	const code = args.overview
 		? writeOverviewReport(
 				{ overview: args.overview, check: args.check },

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const require = createRequire(import.meta.url);
 import { loadSourceFile, collectCandidates, collectFileFacts, importNameModules } from "../../entities/ast";
 import { openProject } from "../../config";
+import { primeUsageIndex } from "../../usage-index";
 
 // `references` answers a question about the WHOLE PROJECT — who uses this name —
 // so the project has to hold the whole project. A file that has not been loaded
@@ -35,6 +36,10 @@ afterAll(() => {
 
 const FILES = ["a/helper.ts", "b/caller.ts"];
 
+// `references` counts the NAME in the repo's text: the occurrence index is the
+// answer's only source, so a test says which files the repo has.
+const primeFor = (files) => primeUsageIndex(root, files);
+
 const factsOf = (project, rel, files = FILES) => {
 	const abs = path.join(root, rel);
 	const sf = loadSourceFile(project, abs, fs.readFileSync(abs, "utf8"));
@@ -48,6 +53,7 @@ const referencesOf = (facts, name) =>
 
 describe("ast — references are a project fact", () => {
 	it("sees a use in a file the reader has not opened yet", () => {
+		primeFor(FILES);
 		const project = openProject(
 			root,
 			FILES.map((rel) => path.join(root, rel)),
@@ -60,14 +66,16 @@ describe("ast — references are a project fact", () => {
 		expect(helper.files).toEqual(["b/caller.ts"]);
 	});
 
-	it("a half-loaded project reports the name as unused — the bug this pins", () => {
-		// The SAME code, with only the declaring file loaded: the fact is empty,
-		// which is exactly how a helper called from one place used to look
-		// unreferenced and a helper called from ten places looked like one caller.
+	it("answers the same for a half-loaded project — the answer is the repo's, not the project's", () => {
+		// A project that holds only the declaring file used to report the name as
+		// unused: "used in one place" then became a fact nobody could trust. The
+		// answer now comes from the index over the repo's text, so what the project
+		// happens to hold cannot change it.
+		primeFor(FILES);
 		const half = openProject(root, [path.join(root, "a/helper.ts")], {});
 		const helper = referencesOf(factsOf(half, "a/helper.ts"), "helper");
 
-		expect(helper.files).toEqual([]);
+		expect(helper.files).toEqual(["b/caller.ts"]);
 	});
 
 	it("loading the same file twice does not duplicate the project entry", () => {
@@ -86,6 +94,7 @@ describe("ast — references are a project fact", () => {
 		// where it is actually used — and the RULE decides which one it needs.
 		fs.writeFileSync(path.join(root, "b", "barrel.ts"), 'export { helper } from "../a/helper";\n');
 		const files = [...FILES, "b/barrel.ts"];
+		primeFor(files);
 		const project = openProject(
 			root,
 			files.map((rel) => path.join(root, rel)),
@@ -102,6 +111,7 @@ describe("ast — references are a project fact", () => {
 		// and TS only resolves it when the project knows the same aliases the
 		// facts do. Without this a helper half the features call reads as unused.
 		const withAlias = [...FILES, "b/aliased.ts"];
+		primeFor(withAlias);
 		const project = openProject(
 			root,
 			withAlias.map((rel) => path.join(root, rel)),

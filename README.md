@@ -71,9 +71,11 @@ export default [
 That is the whole wiring: `fa` **is** the plugin (`{ meta, rules, configs }`).
 `fa.configs.recommended` is the same block with the defaults only (the
 `architecture.yaml` above the linted project, no scope, no report);
-`fa.configs.with({ ignores, indexPath, overview, config })` fills in what a
+`fa.configs.with({ ignores, indexPath, overview, config, chunk })` fills in what a
 repository has to say — the globs it does not put under the contract, the shared
-file index, the overview page, the architecture file. `ignores` reaches ESLint
+file index, the overview page, the architecture file, and how much of the repository
+one index run reads at a time (`chunk`, default `50` files; see
+[Index and memory](#index-and-memory)). `ignores` reaches ESLint
 twice from that one list: the rule's `ignores` option and a flat `{ ignores }`
 block in front of it. The package knows no repository: the scope is a parameter.
 
@@ -102,15 +104,17 @@ calls — `node dist/main.js` exits 0 and prints nothing.
 
 A full walk of this monorepo can exhaust Node's default heap, which is why the
 package's own product-lint script raises it
-(`NODE_OPTIONS=--max-old-space-size=13312` in `lint:products`).
+(`NODE_OPTIONS=--max-old-space-size=13312` in `lint:products`). The index run does not
+need that much any more: it reads the repository in chunks and holds one chunk at a
+time — see [Index and memory](#index-and-memory).
 
 ## Command line
 
 ```sh
 follow-architecture [--config <path>] [--cwd <dir>] [--ext <.ext>]... [--ignore <glob>]...
                     [--ignore-dir <name>]... [--files <path>]... [--out <path>] [--overview [path]]
-                    [--index <path|off>] [--usage <checker|index>]
-                    [--barrel-depth <n>] [--check]
+                    [--index <path|off>]
+                    [--barrel-depth <n>] [--chunk <n>] [--memory-budget <mb>] [--check]
 ```
 
 | Flag | Meaning |
@@ -120,18 +124,20 @@ follow-architecture [--config <path>] [--cwd <dir>] [--ext <.ext>]... [--ignore 
 | `--ext <.ext>` | Add a source extension (repeatable, on top of the built-in list) |
 | `--ignore <glob>` | Repo-relative glob not read (repeatable) |
 | `--ignore-dir <name>` | Do not enter this folder (repeatable, any depth) |
-| `--files <path>` | Check only this file or folder (repeatable). The tree is still walked, so imports resolve across it |
+| `--files <path>` | Check only this file or folder (repeatable). The walk starts AT these paths: the rest of the tree is neither walked nor held, so imports of a file outside the list resolve to nothing |
 | `--out <path>` | Write the text report here; without it the report goes to stdout |
 | `--overview [path]` | Write the self-contained HTML overview; alone it writes `architecture-overview.html` at the repo root |
 | `--index <path\|off>` | Where the run's index lives, or `off` for a run that neither reads nor writes one |
-| `--usage <checker\|index>` | Who answers `references`: the type checker (default, exact) or an occurrence index (cheaper, approximate) |
 | `--barrel-depth <n>` | How many barrels a name may pass through while the run looks for the file that DECLARES it (default `8`, integer ≥ 1) |
+| `--chunk <n>` | How many files a run reads at a time (default `50`, integer ≥ 1). Set by the rule from the ESLint config's `chunk`; the flag carries the same number to a run started by hand |
+| `--memory-budget <mb>` | The heap a run may spend before it settles what it has read and carries on (default `512`, integer ≥ 1, never more than `--max-old-space-size`). The rule option is `memoryBudget` |
 | `--check` | Exit 1 when there is at least one finding |
 | `--help`, `-h` | Print the usage line |
 
 There is no `--roots`: the scan starts at the repo root (or `--cwd`); `--ignore`,
-`--ignore-dir` and `--ext` narrow what is walked, and `--files` narrows what is
-checked. A flag that takes a value consumes the next argument; `--overview` alone
+`--ignore-dir` and `--ext` narrow what is walked, and `--files` narrows both the
+walk and the report — a folder named there is the tree the run reads, and nothing
+else is stat-ed. A flag that takes a value consumes the next argument; `--overview` alone
 takes none. The scan scope is never the YAML's — see [Scan scope](#scan-scope).
 
 ### Exit codes
@@ -938,7 +944,7 @@ A piece is described with its own facts and nothing else:
 | `kind` | the facets above |
 | `exported`, `mutable` | is it written with `export`; may the binding be reassigned (`let`/`var`) |
 | `extends`, `implements`, `members`, `constructorParams` | classes |
-| `references`, `implementations` | the checker's answer, not the tree's |
+| `references` | the occurrence index's answer, not the tree's (`implementations` is `null` for the same reason) |
 | `file` | the facts of the file it lives in |
 
 A call's `target` is a **location**, the same interface `where` entries use, so a call
@@ -1111,7 +1117,7 @@ Loading the syntax, collecting the candidates, attaching the readers' facts, rea
 the file's facts and classifying them is a single function —
 [`walkFile`](code-entities/walk.ts) — and one context names everything a consumer may
 say: `rel`, `arch`, `repoRoot`, `repoFiles`, `aliases`, `project`, `sf`, `text` (the
-editor's buffer), `usage` (the checker facts), `record` and `depth`. The CLI pipeline,
+editor's buffer), `usage` (the `references` answers), `record` and `depth`. The CLI pipeline,
 the editor's project index and the report's entity cards call it and nothing else, so
 the same file classifies the same way everywhere.
 
@@ -1319,11 +1325,12 @@ underlines, on the line the violation starts at.
 | `exts` | `string[]` | the built-in list | Source extensions, added to `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
 | `similarity` | `number` | `0.6` | Threshold for the "similar file" facts |
 | `barrelDepth` | `integer ≥ 1` | `8` | How many barrels a name may pass through before the name stays on the module |
+| `chunk` | `integer ≥ 1` | `50` | How many files a run reads at a time (see [Index and memory](#index-and-memory)) |
+| `memoryBudget` | `integer ≥ 1` | `512` | The heap an index run may spend, in MB, before it settles what it has read and carries on (see [Index and memory](#index-and-memory)) |
 | `ignoreDirs` | `string[]` | the tool's list | Folder names not entered, added to `node_modules`, `.git`, `.github` |
 | `ignores` | `string[]` | `[]` | Repo-relative file globs skipped — the repository's own scope, added to the (empty) default |
 | `exportPath` | `string \| false` | `reports/architecture-overview.html` | Where the rule writes its HTML overview; `false` turns it off |
 | `indexPath` | `string \| false` | `.turbo/md-code/file-index.jsonl` | The shared file index; `false` turns the index gate off |
-| `usage` | `"checker" \| "index"` | `checker` | Who answers `references` |
 | `warmIndex` | `boolean` | `true` | `false` never starts a background `pnpm index:warm` |
 
 The option may also be a bare string (`["error", "architecture.yaml"]`), which is the
@@ -1364,6 +1371,63 @@ A run keeps what it read in one index file (`.turbo/md-code/file-index.jsonl`, o
 the files that changed and the answers it already had. `--index off` neither reads nor
 writes it.
 
+### Index and memory
+
+The index is written **as the scan goes**, not at the end. A run that reads a chunk of
+files flushes their records before it opens the next chunk, so a run that dies at file
+9 000 of 12 000 leaves 9 000 records on disk: the next run finds those files fresh and
+reads only the rest. The unit of that promise is one chunk — a crash inside a chunk
+loses that chunk and nothing else.
+
+How much a run holds at one time is decided by a chunk, never by the size of the
+repository: **every** run reads `chunk` files at a time (default **50**), opens one
+project per chunk — the chunk's files plus the repo files they import *directly*, one
+hop — and drops it before the next chunk opens. A `--files` folder is read the same
+way; a run of seven files is one chunk of seven.
+
+The same number governs the answers: `references` and `implementations` are answered
+from the occurrence index (see below) in every run, so what a run reports does not
+depend on whether the repository happened to fit in one project.
+
+The chunk is `chunk` in the ESLint config, default 50 files: the number is a fact about
+how big this repository is, so it is written where the repository's other numbers are.
+A bigger chunk reads faster and holds more; a smaller one is cheaper on memory. Above
+the limit the run also says where it is — one plain line per chunk on stderr,
+
+```
+index: 1200 / 9400 files read
+```
+
+— which is the only sign of life a slow run gives.
+
+The second number is the heap: `memoryBudget` in the ESLint config, default **512** MB
+(`--memory-budget` on the command line), and never more than the heap Node was actually
+started with — a process under `--max-old-space-size=1024` gets 512, one under `256`
+gets 256. After every chunk the run looks at what it has spent; past 80 % of the budget
+it makes the same write it was going to make anyway, says where it was, and reads the
+next chunk,
+
+```
+index: flushed at 412 MB of 512 (index, src/a.ts) read=1200 total=9400
+```
+
+so a run on a repository it cannot hold gets slower instead of dying with nothing
+saved. Neither number is a section of `architecture.yaml`: how much memory a scan may
+spend is a fact about the machine and the repository, not about the code the file
+describes.
+
+The scan itself is chunked the same way: the checks of one chunk share a project, and it
+is gone before the next chunk begins.
+
+When a run walks more than **20 000** files and was given no `--ignore` at all, it prints
+one line on stderr before the report —
+
+> follow-architecture: scanning N files with no scope — pass the repository's ignores
+> (see the ESLint config) if this is not what you meant
+
+— a notice, not a finding and not an error: the scope of a repository is its own to
+state (see [Scan scope](#scan-scope)).
+
 Each record has four sections — `fa` (the slimmable facts), `fa-peers` (the
 candidates), `fa-out` (the verdicts) and `fa-usage` (the `references` answers) — and
 every section value carries the stat of the file it was computed from. The record's own
@@ -1376,19 +1440,21 @@ size: bumping the package or changing an option makes every section stale once, 
 like editing a file does.
 
 The one fact a file cannot answer about itself is `references` — who uses a published
-name is a statement about every other file. It has two sources:
+name is a statement about every other file. It is answered by **one** mechanism, in
+every run: the occurrence index. Before the first file is read, the run scans the
+repository's text once with `ts.createScanner` and counts, per name, the files it
+appears in and the positions it appears at (a member position, `a.foo`, counted apart
+from a value position). Every `references` answer is then a lookup, and it is stored in
+the record it belongs to (`fa-usage` in the index) so a warm run reads it back rather
+than counting again.
 
-| `--usage` / option `usage` | how it is answered | exactness |
-| --- | --- | --- |
-| `checker` (default) | the type checker, on one project over the whole repository, once per run (`fa-usage` in the index) | what TypeScript says: the declaration a use actually binds to |
-| `index` | identifiers counted in the repo's text (`ts.createScanner`): per name, per file, member positions (`a.foo`) counted apart from value positions | an approximation: it cannot tell two same-named declarations apart |
-
-`usage: index` is much faster cold and answers differently: a name no module imports
-reads as used because some other module writes the same name, and `this.value` is
-missed because a member is counted from its occurrences after a dot. Use it when the
-`references` rules are advisory and a cold run must be quick; keep `checker` when a
-finding about an unused export has to be true. The same choice exists in the ESLint
-rule, so an editor session and a CLI run can be compared like for like.
+Cost: one text scan per cold run, no project over the whole repository, and therefore
+no dependence on the size of the repository — the same code gives the same findings on
+5 files and on 20 000. Exactness has two known limits, both of them the price of not
+building the type checker's project: two declarations that share a name are counted
+together (a name is a name in the text), and an import that does not resolve inside the
+repository still counts as a use of whatever name it mentions. `implementations` is
+`null`: it needs the type checker, and no rule may require it from a run this size.
 
 Editing `architecture.yaml` is not watched by the editor: restart the ESLint server
 (`ESLint: Restart ESLint Server`) after changing it.
@@ -1471,12 +1537,13 @@ expected to edit.
 - **The index is per-file and content-keyed.** The architecture's own fingerprint is
   part of every section, so editing the YAML invalidates the facts wholesale — but a
   running editor is not watching the file; restart the ESLint server.
-- **`usage: index` is an approximation.** It counts identifiers in the text, so two
-  same-named declarations are indistinguishable. `references` rules get less
-  trustworthy, not slower to compute.
-- **A run without an index is a whole-repo parse**: minutes and gigabytes on a
-  monorepo this size (`--index off`, and the editor without an index). With a warm
-  index the same run is seconds. The index is not an optimisation to skip casually.
+- **`references` counts names in the text.** Two same-named declarations are
+  indistinguishable, and a use reached through an import the run cannot resolve still
+  counts. A rule that must be exact about binding cannot be written against it.
+- **A run without an index re-reads and re-parses every file every time** (`--index off`,
+  and the editor without an index). It no longer dies of memory — a file is checked in a
+  project of its own closure — but it is minutes on a monorepo this size, against seconds
+  with a warm index. The index is not an optimisation to skip casually.
 - **`dist/main.js` has no entry guard.** `node dist/main.js` exits 0 silently; the
   executable entry is `dist/bin/follow-architecture.js`.
 - **The overview's dev fallback needs esbuild.** When the prebuilt bundle is missing the

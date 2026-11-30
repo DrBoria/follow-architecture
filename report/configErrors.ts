@@ -150,6 +150,11 @@ const styleLanguageIncomplete = (): ConfigError => fail("css/syntax: a style lan
 const unknownOperator = ({ op }: { op: string }): ConfigError => fail(`queries: unknown operator \`${op}\``);
 const unknownListOperator = ({ op }: { op: string }): ConfigError => fail(`queries: unknown list operator \`${op}\``);
 const atWithoutIndex = (): ConfigError => fail("queries: `at` needs a numeric `index`");
+// `--files` names what a run reads: a name that matches no file is a typo, and
+// an empty run that says "0 findings" hides it.
+const noSuchFiles = ({ asked }: { asked: readonly string[] }): ConfigError =>
+	fail(`files: no file matches ${list(asked)} — the path is read relative to the working copy`);
+
 const invalidPattern = ({ where, pattern, reason }: { where: string; pattern: string; reason: string }): ConfigError =>
 	fail(`${where}: invalid pattern \`${pattern}\` — ${reason}`);
 
@@ -196,5 +201,6 @@ export {
 	unknownListOperator,
 	atWithoutIndex,
 	invalidPattern,
+	noSuchFiles,
 };
 export type { ConfigError };
