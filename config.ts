@@ -56,7 +56,10 @@ type WithOptions = {
 	ignores?: readonly string[];
 	/** The shared repo index the rule reads, or `false` to run without one. */
 	indexPath?: string | false;
-	/** The HTML overview to write, or `false` (the default) for none. */
+	/** The HTML overview to write, or `false` (the default) for none. Canonical
+	 * spelling; `overview` below is the same option under its old name. */
+	exportPath?: string | false;
+	/** The rule option's old name for `exportPath`: both are valid, `exportPath` wins. */
 	overview?: string | false;
 	/** The architecture file, repo-relative. Default `architecture.yaml`. */
 	config?: string;
@@ -72,7 +75,10 @@ const ruleBlock = (options: RuleOptions): FlatConfigBlock => ({
 // block (what ESLint skips before a file is even parsed). One list, one returned
 // config array.
 const withOptions = (options: WithOptions = {}): FlatConfigBlock[] => {
-	const { ignores = [], indexPath, overview = false, config = DEFAULT_CONFIG_FILE, chunk, memoryBudget } = options;
+	const { ignores = [], indexPath, exportPath, overview = false, config = DEFAULT_CONFIG_FILE, chunk, memoryBudget } = options;
+	// `exportPath` is the rule option's name; `overview` is the spelling this seam
+	// shipped with, kept so both are valid. When both are given the canonical one wins.
+	const page = exportPath !== undefined ? exportPath : overview;
 	const ruleOptions: RuleOptions = { config, ignores: [...ignores] };
 
 	if (indexPath !== undefined) ruleOptions.indexPath = indexPath;
@@ -81,7 +87,7 @@ const withOptions = (options: WithOptions = {}): FlatConfigBlock[] => {
 	if (chunk !== undefined) ruleOptions.chunk = chunk;
 	// Same reason: unset means the default, not a chosen 512.
 	if (memoryBudget !== undefined) ruleOptions.memoryBudget = memoryBudget;
-	ruleOptions.exportPath = overview;
+	ruleOptions.exportPath = page;
 
 	return [ ...(ignores.length ? [{ ignores: [...ignores] }] : []), ruleBlock(ruleOptions) ];
 };

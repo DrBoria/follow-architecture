@@ -19,7 +19,7 @@ import { openRun, useRegistrySource } from "./scan-run";
 import { DEFAULT_CHUNK } from "./config-project";
 import { DEFAULT_MEMORY_BUDGET } from "./memory-watch";
 import { handleOf, openFactsIndex, OUT_NAME, OUT_VERSION, PEERS_NAME, PEERS_VERSION, SECTION_NAME, SECTION_VERSION, type Index, type ScanScope } from "./fa-open";
-import { sectionGate } from "@md-code/utils/node/index-cache";
+import { indexPathOf, resolveIndexFile, sectionGate } from "@md-code/utils/node/index-cache";
 import { isConfigError } from "./report/config-error-guard";
 import type { Arch } from "./entities/architecture";
 import type { SeenStore } from "./utils/seen";
@@ -69,6 +69,21 @@ type RuleState = {
 	// The heap a run may spend, in MB (`memoryBudget`, or 512). Validated here for
 	// the same reason: a config object handed straight to the rule skips the schema.
 	memoryBudget: number;
+};
+
+// WHERE THIS RUN'S INDEX IS. `indexPath` as the config wrote it, or — when the
+// config names only the reports folder (`exportPath`) — the index that folder
+// implies, through the one helper the CLI, the warm script and every rule share
+// (`indexPathOf`: explicit path → `<exportPath>/index/file-index.jsonl`). The helper
+// resolves against a root, and a flat-config block is built before any file is known,
+// so a path it derives is asked for here, where `repoRoot` exists. Neither named: the
+// tool's own default file, named for the cold message too.
+const indexPathFor = (repoRoot: string, opts: RuleOptions): string | false => {
+	if (opts.indexPath === false) return false;
+	const dir = typeof opts.exportPath === "string" ? opts.exportPath.trim() : "";
+	const named = opts.indexPath !== undefined || dir.length > 0;
+
+	return (named ? indexPathOf({ root: repoRoot, indexPath: opts.indexPath, exportDir: dir }) : resolveIndexFile({ root: repoRoot, option: undefined })) ?? false;
 };
 
 // One state per repo root AND index setting: the same repo scanned with a
@@ -206,7 +221,7 @@ const buildState = (repoRoot: string, opts: RuleOptions): RuleState => {
 		memoryBudget,
 		index: openFactsIndex({
 			root: repoRoot,
-			option: opts.indexPath,
+			option: indexPathFor(repoRoot, opts),
 			arch,
 			scope,
 			// One file per pull, for the life of the session: the handle stays open
@@ -315,11 +330,11 @@ const indexVerdict = (repoRoot: string, opts: RuleOptions, rel: string): IndexVe
 	// How far a name may travel through barrels: the rule option, or the default.
 	arch.barrelDepth = barrelDepthOf(opts);
 	const scope = scanScopeOf(opts);
-	const asked = askIndex({ root: repoRoot, option: opts.indexPath, arch, scope, rel });
+	const asked = askIndex({ root: repoRoot, option: indexPathFor(repoRoot, opts), arch, scope, rel });
 	if (asked === null) return { state: "cold" };
 	const ready = sectionsReady({
 		root: repoRoot,
-		option: opts.indexPath,
+		option: indexPathFor(repoRoot, opts),
 		tool: asked.tool,
 		files: () => asked.sample,
 		scope: JSON.stringify(scope),
@@ -328,5 +343,5 @@ const indexVerdict = (repoRoot: string, opts: RuleOptions, rel: string): IndexVe
 	return ready ? { state: "ready" } : { state: "cold" };
 };
 
-export { findRepoRoot, getRuleState, indexVerdict, chunkOf, memoryBudgetOf };
+export { findRepoRoot, getRuleState, indexVerdict, indexPathFor, chunkOf, memoryBudgetOf };
 export type { RuleState };

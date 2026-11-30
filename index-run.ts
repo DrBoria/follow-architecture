@@ -37,29 +37,24 @@ import {
 	openFactsIndex,
 	prune,
 	readLight,
-	pieceFiles,
-	readPeers,
-	recordAt,
 	scanChunks,
 	settle,
 	type Index,
 	type Light,
 	type ScanScope,
 } from "./fa-index";
-import { namedEntitySlugs } from "./rules";
-import { namesCodeEntity, type FileRecord } from "./facts-record";
 import { adoptEntityIndex, projectsOpened } from "./scan-run";
-import { chunkProjectsOpened, openChunkProject } from "./config-project";
+import { chunkProjectsOpened, DEFAULT_CHUNK, openSyntaxProject } from "./config-project";
 import { readZone, type ZoneArgs } from "./index-read";
 import { memoryWatch, type MemoryWatch } from "./memory-watch";
 import { replayNotices } from "./report/notices";
 import { extendZone, zoneOf } from "./index-zone";
 import { primeUsageIndex } from "./usage-index";
 import { needsUsage } from "./pipeline-facts";
-import { addPieces, addSummary, checkOne, emptyRegistry, type ScanArgs } from "./index-file";
+import { checkOne, type ScanArgs } from "./index-file";
+import { lightIndex } from "./index-light";
 import type { Arch } from "./entities/architecture";
 import type { Finding } from "./entities/findings";
-import type { ProjectEntityIndex } from "./code-entities/project";
 import type { Project } from "ts-morph";
 import type { SeenStore } from "./utils/seen";
 
@@ -154,20 +149,27 @@ const scanOne = (args: ScanArgs, at: number, findings: Finding[], project: Proje
 const chunkProject = (args: ScanArgs, from: number, to: number): Project | null => {
 	if (!args.projectOpen) return null;
 
-	return openChunkProject(args.run.arch.repoRoot ?? ".", args.absFiles.slice(from, to), args.run.arch, args.run.repoFiles);
+	return openSyntaxProject(args.run.arch.repoRoot ?? ".", args.absFiles.slice(from, to), args.run.arch);
 };
 
 const scanAll = (args: ScanArgs, watch: MemoryWatch): { findings: Finding[]; written: number } => {
 	const findings: Finding[] = [];
 	let written = 0;
-	scanChunks(args.index, args.absFiles, (from, to) => {
-		const project = chunkProject(args, from, to);
-		for (let at = from; at < to; at += 1) if (scanOne(args, at, findings, project)) written += 1;
-		// The same look at the heap the read pass takes: a chunk of the scan is where
-		// a big repository spends its memory, and the write of this chunk is already
-		// done — the line only says where the run was when it got there.
-		watch.at("scan", args.absFiles[to - 1] ?? null, { written });
-	});
+	// One chunk of the scan is one project, at the same size the extraction read:
+	// `--chunk` is the run's memory knob, and both passes obey it.
+	scanChunks(
+		args.index,
+		args.absFiles,
+		(from, to) => {
+			const project = chunkProject(args, from, to);
+			for (let at = from; at < to; at += 1) if (scanOne(args, at, findings, project)) written += 1;
+			// The same look at the heap the read pass takes: a chunk of the scan is where
+			// a big repository spends its memory, and the write of this chunk is already
+			// done — the line only says where the run was when it got there.
+			watch.at("scan", args.absFiles[to - 1] ?? null, { written });
+		},
+		args.run.chunk ?? DEFAULT_CHUNK,
+	);
 
 	return { findings, written };
 };
@@ -176,54 +178,6 @@ const modeOf = (stale: number, zone: number, total: number): RunStats["mode"] =>
 	if (stale === 0) return "warm";
 
 	return zone >= total ? "cold" : "hybrid";
-};
-
-// The project-wide index, from the summaries: the answers a check gives about
-// OTHER files. The `entity` scope is the one question about other files' PIECES:
-// asked for by the same predicate that makes the checks read them, so a config
-// that never names a code entity never decodes a file it does not check — and a
-// config that names one decodes only the files that have it.
-const lightIndex = (args: {
-	index: Index;
-	light: ReadonlyMap<string, Light>;
-	absFiles: readonly string[];
-	repoFiles: readonly string[];
-	arch: Arch;
-}): { registry: ProjectEntityIndex; pieces: boolean; kept: Map<string, FileRecord>; known: Set<string>; depsOf: (abs: string) => readonly string[] } => {
-	const { index, light, absFiles, repoFiles, arch } = args;
-	const registry = emptyRegistry();
-	for (let at = 0; at < absFiles.length; at += 1) {
-		const entry = light.get(absFiles[at]);
-		if (entry !== undefined) addSummary(registry, absFiles[at], repoFiles[at], entry.summary);
-	}
-	const pieces = namesCodeEntity(arch.rules);
-	if (pieces) {
-		for (const list of readPeers(index, pieceFiles(light, namedEntitySlugs(arch.rules))).values()) addPieces(registry, list);
-	}
-
-	return { registry, pieces, kept: new Map(), known: new Set(light.keys()), depsOf: (abs) => light.get(abs)?.summary.deps ?? [] };
-};
-
-// The usage stat: files of the zone the index holds an answer for, and how many
-// names those answers cover. Reading a section back is what a check does anyway.
-// The answer lives in the RECORD now (the extraction asked it), so the stat is
-// read back after the zone is written: a name is counted only where an answer was
-// actually stored.
-const usageCounts = (index: Index, zone: ReadonlySet<string>, absOf: ReadonlyMap<string, string>): { files: number; answered: number } => {
-	let files = 0;
-	let answered = 0;
-	for (const rel of zone) {
-		const abs = absOf.get(rel);
-		if (abs === undefined) continue;
-		const record = recordAt(index, abs);
-		if (record === null) continue;
-		const asked = record.candidates.filter((candidate) => candidate.references != null).length;
-		if (asked === 0) continue;
-		files += 1;
-		answered += asked;
-	}
-
-	return { files, answered };
 };
 
 // null means "this run may not use an index" — the caller then takes the plain
@@ -243,8 +197,23 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 	const absOf = new Map(run.repoFiles.map((rel, at): [string, string] => [rel, run.absFiles[at]]));
 	const { zone, stale } = zoneOf({ index, light, absFiles: run.absFiles, repoFiles: run.repoFiles, root });
 	const watch = memoryWatch(run.memoryBudget);
-	const { registry, pieces, kept, known, depsOf } = lightIndex({ index, light, absFiles: run.absFiles, repoFiles: run.repoFiles, arch: run.arch });
-	const zoneArgs: ZoneArgs = { run, index, light, pieces, kept, registry, absOf, progress: { read: 0, total: zone.size }, watch };
+	const { registry, pieces, named, kept, known, depsOf } = lightIndex({ index, light, absFiles: run.absFiles, repoFiles: run.repoFiles, arch: run.arch });
+	// The usage stat is counted as each record is written (`countUsage`): reading the
+	// zone back to count it decoded every record a second time and, on a repository
+	// of 6000 files, held all of them at once — the one pass that ignored the chunk.
+	const zoneArgs: ZoneArgs = {
+		run,
+		index,
+		light,
+		pieces,
+		named,
+		kept,
+		registry,
+		absOf,
+		watch,
+		usage: { files: 0, answered: 0 },
+		progress: { read: 0, total: zone.size },
+	};
 	let extracted = readZone(zoneArgs, zone);
 	extracted += extendZone({ zone, known, depsOf, absOf, repoFiles: run.repoFiles }, (paths) => readZone(zoneArgs, paths));
 	// The depth cache answers a question about a file's TEXT, and every answer is
@@ -253,10 +222,6 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 	delete run.arch.depthCache;
 	// Everything extracted is on disk before the checks read it back.
 	settle(index);
-	// The zone's answers came from the occurrence index as each record was written
-	// (no project, no whole-repo parse), so what is left is to count them: the stat
-	// is read by the report, and a name is only counted when an answer was stored.
-	const usage = usageCounts(index, zone, absOf);
 	// The answers are on disk before the first check reads one.
 	settle(index);
 	// A file whose facts are stored but whose verdicts never landed (a run that
@@ -286,13 +251,33 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 	const pruned = prune(index, run.absFiles);
 	adoptEntityIndex(null);
 
+	return statsOf({ run, index, watch, done, scanned, pruned, stale, zone: zone.size, extracted, beforeChecks, usage: zoneArgs.usage });
+};
+
+// The numbers a run reports, in one place: every one of them is something the run
+// did, so a reader of `core.stats` can tell a warm replay from a cold extraction.
+const statsOf = (args: {
+	run: RunArgs;
+	index: Index;
+	watch: MemoryWatch;
+	done: ReturnType<typeof finish>;
+	scanned: ReturnType<typeof scanAll>;
+	pruned: { dropped: number };
+	stale: number;
+	zone: number;
+	extracted: number;
+	beforeChecks: number;
+	usage: { files: number; answered: number };
+}): RunOut => {
+	const { run, index, watch, done, scanned, pruned, usage } = args;
+
 	return {
 		findings: scanned.findings,
 		stats: {
-			mode: modeOf(stale, zone.size, run.repoFiles.length),
-			stale,
-			zone: zone.size,
-			extracted,
+			mode: modeOf(args.stale, args.zone, run.repoFiles.length),
+			stale: args.stale,
+			zone: args.zone,
+			extracted: args.extracted,
 			written: scanned.written,
 			bytes: done.bytes,
 			chunks: done.chunks,
@@ -304,7 +289,7 @@ const runIndexed = (run: RunArgs): RunOut | null => {
 			usageNames: usage.answered,
 			// Whole-repo projects this run built, and how many of them the checks built.
 			projectsOpened: projectsOpened(),
-			checksProjects: projectsOpened() - beforeChecks,
+			checksProjects: projectsOpened() - args.beforeChecks,
 			// Zero below the limit: above it, one per chunk the zone was read in and
 			// one per chunk of the scan.
 			chunkProjects: chunkProjectsOpened(),

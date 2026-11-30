@@ -15,7 +15,7 @@ import { DEFAULT_IGNORE_DIRS } from "./utils/pattern";
 import { renderConfigError } from "./report/cli-report";
 import { isConfigError } from "./report/config-error-guard";
 import { DEBUG_POINTER, reportDebug } from "./report/debug";
-import { findRepoRoot, getRuleState, indexVerdict, type RuleState } from "./config-state";
+import { findRepoRoot, getRuleState, indexVerdict, indexPathFor, type RuleState } from "./config-state";
 import { requestWarm } from "@md-code/utils/node/index-warm";
 import { openRun } from "./scan-run";
 import { DEFAULT_EXPORT_PATH, reportFor, recordFindings } from "./config-report";
@@ -80,8 +80,10 @@ const stateOrReport = (
 // The one message a cold workspace gets, on the file in front of the reader: line 1, no
 // range, so it can never be read as a finding about a declaration. The words are the
 // sibling rules' words on purpose — one cause, one sentence, whichever rule says it.
-const COLD_MESSAGE =
-	"the architecture index is not built or is out of date for this workspace; run `pnpm index:warm` — this file is not checked until then";
+// The sentence names the file the warm run has to fill in: "not built" with no path
+// leaves the reader guessing which of a repo's several index files is missing.
+const coldMessage = (indexPath: string | false): string =>
+	`the architecture index is not built or is out of date for this workspace (${indexPath === false ? "no index path" : indexPath}); run \`pnpm index:warm\` — this file is not checked until then`;
 
 // The cold answer: report the file as unchecked and ask for the one background warm of
 // this workspace. `warmIndex: false` is the documented way out; `requestWarm` is itself
@@ -95,7 +97,7 @@ const coldAnswer = (repoRoot: string, opts: RuleOptions, context: RuleContext): 
 		Program: (node) =>
 			context.report({
 				node,
-				message: COLD_MESSAGE,
+				message: coldMessage(indexPathFor(repoRoot, opts)),
 				loc: { start: { line: 1, column: 0 }, end: { line: 1, column: 0 } },
 			}),
 	};

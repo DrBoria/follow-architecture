@@ -44,9 +44,19 @@ const addSummary = (index: ProjectEntityIndex, abs: string, rel: string, summary
 
 // One file's classified pieces, for the `entity` scope: the owners of names, keyed
 // by entity, exactly the grouping the unfiled pass builds from the same list.
-const addPieces = (index: ProjectEntityIndex, candidates: readonly Candidate[]): void => {
+//
+// `only` is the set of slugs the config reads the scope for. A slug no rule names
+// is never navigated (`entity.<slug>` can only name a slug the config wrote), so a
+// candidate of an unnamed entity is not held: on a big repository the pieces of
+// every entity a file happens to carry are the whole candidate set of the repo, and
+// keeping the one or two slugs that are read is the difference between a run that
+// fits its budget and one that does not. No set at all (a config that names none)
+// keeps every piece, the answer the unfiled pass gives.
+const addPieces = (index: ProjectEntityIndex, candidates: readonly Candidate[], only?: ReadonlySet<string>): void => {
 	for (const candidate of candidates) {
-		if (candidate.entity) pushGroup(index.bySlug, candidate.entity, candidate);
+		if (!candidate.entity) continue;
+		if (only !== undefined && !only.has(candidate.entity)) continue;
+		pushGroup(index.bySlug, candidate.entity, candidate);
 	}
 };
 
@@ -68,7 +78,8 @@ const registryFromIndex = (
 		if (entry !== undefined) addSummary(registry, absFiles[at], repoFiles[at], entry.summary);
 	}
 	if (namesCodeEntity(arch.rules)) {
-		for (const list of readPeers(index, pieceFiles(light, namedEntitySlugs(arch.rules))).values()) addPieces(registry, list);
+		const named = namedEntitySlugs(arch.rules);
+		for (const list of readPeers(index, pieceFiles(light, named)).values()) addPieces(registry, list, named);
 	}
 
 	return registry;

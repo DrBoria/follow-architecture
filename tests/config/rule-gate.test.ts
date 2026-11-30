@@ -31,9 +31,9 @@ nodes:
 `;
 
 const RULE = "follow-architecture";
-// The sibling rules' sentence, word for word: one cause, one message.
-const COLD =
-	"the architecture index is not built or is out of date for this workspace; run `pnpm index:warm` — this file is not checked until then";
+// The sibling rules' sentence, plus the file the warm run has to fill in.
+const cold = (indexPath: string) =>
+	`the architecture index is not built or is out of date for this workspace (${indexPath}); run \`pnpm index:warm\` — this file is not checked until then`;
 
 type Report = { message: string; loc?: { start: { line: number } } };
 
@@ -76,7 +76,7 @@ describe("the rule does not build the index inside the editor", () => {
 
 		const reports = validate(root, file, { warmIndex: false });
 
-		expect(reports.map((report) => report.message)).toEqual([COLD]);
+		expect(reports.map((report) => report.message)).toEqual([cold(index)]);
 		expect(reports[0]?.loc?.start.line).toBe(1);
 		// No project was opened and the store was not even created: a cold answer is
 		// the whole of the work.
@@ -95,7 +95,7 @@ describe("the rule does not build the index inside the editor", () => {
 
 		const reports = validate(root, file);
 
-		expect(reports.map((report) => report.message)).not.toContain(COLD);
+		expect(reports.map((report) => report.message)).not.toContain(cold(path.join(root, ".turbo/md-index.jsonl")));
 		expect(reports.map((report) => report.message).join("\n")).toContain("`helper` is never used");
 	});
 
@@ -111,7 +111,28 @@ describe("the rule does not build the index inside the editor", () => {
 		const file = path.join(root, "src/a.ts");
 		fs.writeFileSync(file, "export const helper = (): number => 1;\n");
 
-		expect(validate(root, file, { warmIndex: false }).map((report) => report.message)).toEqual([COLD]);
+		expect(validate(root, file, { warmIndex: false }).map((report) => report.message)).toEqual([cold(path.join(root, ".turbo/md-index.jsonl"))]);
+	});
+
+	it("asks for the one background warm, once, however many cold files there are", () => {
+		const root = repo();
+		// A warm script that starts and exits: what is counted here is the SPAWN, not
+		// the work — `requestWarm` is the guard that makes the second file free.
+		fs.mkdirSync(path.join(root, "scripts"), { recursive: true });
+		fs.writeFileSync(path.join(root, "scripts/index-warm.mjs"), "process.exit(0);\n");
+		const files = ["a.ts", "b.ts", "c.ts"].map((name) => {
+			const file = path.join(root, "src", name);
+			fs.writeFileSync(file, `export const ${name.replace(".ts", "")} = (): number => 1;\n`);
+
+			return file;
+		});
+
+		for (const file of files) validate(root, file);
+
+		const log = fs.readFileSync(path.join(root, ".turbo/md-code/index-warm.log"), "utf8");
+		expect(log.match(/warm started/g)).toHaveLength(1);
+		// Still nothing built in this process: the warm is the child's job.
+		expect(fs.existsSync(path.join(root, ".turbo/md-index.jsonl"))).toBe(false);
 	});
 
 	it("`indexPath: false` keeps the in-process path, with no message", () => {
@@ -121,7 +142,7 @@ describe("the rule does not build the index inside the editor", () => {
 
 		const reports = validate(root, file, { indexPath: false });
 
-		expect(reports.map((report) => report.message)).not.toContain(COLD);
+		expect(reports.map((report) => report.message)).not.toContain(cold(path.join(root, ".turbo/md-index.jsonl")));
 		expect(reports.map((report) => report.message).join("\n")).toContain("`helper` is never used");
 	});
 });

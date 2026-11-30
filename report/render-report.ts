@@ -136,6 +136,14 @@ const ruleLines = (findings: readonly TextFinding[]): string[] => {
 	return lines;
 };
 
+// A large repository's report is a hundred thousand lines, and `push(...lines)`
+// throws "Maximum call stack size exceeded" at a few thousand arguments: every
+// piece is appended one line at a time. Found at 20000 files (100k findings), where
+// the report, not the analysis, was what killed the run.
+const append = (target: string[], more: readonly string[]): void => {
+	for (const line of more) target.push(line);
+};
+
 const renderReport = (
 	findings: readonly Finding[],
 	repoRoot: string,
@@ -143,14 +151,14 @@ const renderReport = (
 ): string => {
 	const text = findings.map(textFinding);
 	const lines = ["# follow-architecture report", "", `Generated against \`${repoRoot}\`.`, ""];
-	lines.push(...orphanLines(opts.orphans ?? []));
-	lines.push(...ruleLines(text));
+	append(lines, orphanLines(opts.orphans ?? []));
+	append(lines, ruleLines(text));
 	lines.push("## Findings");
 	// GROUPED BY WHAT THE FINDING IS ABOUT — the code entity first, then the piece.
 	const groups = groupBy(text, groupKeyOf).sort(
 		(a, b) => groupOrder(a[0]) - groupOrder(b[0]) || a[0].localeCompare(b[0]),
 	);
-	for (const [key, list] of groups) lines.push(...groupLines(key, list));
+	for (const [key, list] of groups) append(lines, groupLines(key, list));
 	lines.push("");
 	return lines.join("\n");
 };

@@ -39,18 +39,33 @@ type ZoneArgs = {
 	// scope). False for a config that never names a code entity — then the pieces
 	// are only ever read back one file at a time, by the check of that file.
 	pieces: boolean;
+	// The slugs the config reads the `entity` scope for — the only pieces the
+	// registry keeps (see `addPieces`).
+	named: ReadonlySet<string>;
 	// Records of a run that may not write (a damaged index): kept only so the
 	// checks of this run can run at all.
 	kept: Map<string, FileRecord>;
 	registry: ProjectEntityIndex;
 	absOf: ReadonlyMap<string, string>;
 	progress: ZoneProgress;
+	// The usage stat, counted here: the record was just built and is about to be
+	// stored, so a name is counted exactly where an answer was actually written.
+	usage: { files: number; answered: number };
 	// The heap, looked at once per chunk: near the budget the chunk's write is taken
 	// before the next one is read, and the run says so.
 	watch: MemoryWatch;
 };
 
 type ZoneProgress = { read: number; total: number };
+
+// One record's contribution to the usage stat: the files the index holds an answer
+// for, and how many names those answers cover.
+const countUsage = (usage: { files: number; answered: number }, record: FileRecord): void => {
+	const asked = record.candidates.filter((candidate) => candidate.references != null).length;
+	if (asked === 0) return;
+	usage.files += 1;
+	usage.answered += asked;
+};
 
 // A long read says it is moving. One plain line per chunk on stderr — no spinner,
 // nothing to parse: a run that takes minutes must not look like a run that hung.
@@ -75,11 +90,12 @@ const readZone = (args: ZoneArgs, zone: ReadonlySet<string>): number => {
 		extracted += 1;
 		const summary = summaryOf(record);
 		addSummary(registry, abs, record.rel, summary);
-		if (pieces) addPieces(registry, record.candidates);
+		if (pieces) addPieces(registry, record.candidates, args.named);
 		const fresh: Light = { findings: null, notices: [...record.notices], summary };
 		// The lookalike answer of a fresh file is asked live in the scan pass; the
 		// verdicts are written there, once they exist.
 		if (!keepFacts(index, abs, record, fresh)) kept.set(abs, record);
+		else countUsage(args.usage, record);
 		light.set(abs, fresh);
 	};
 	// One project per chunk, and it is gone when `readChunk` returns: the chunk's
@@ -87,6 +103,9 @@ const readZone = (args: ZoneArgs, zone: ReadonlySet<string>): number => {
 	const readChunk = (chunk: readonly string[]): void => {
 		const project = openChunkProject(root, chunk, run.arch, run.repoFiles);
 		for (const abs of chunk) read(abs, project);
+		// The depth cache answers a question about a file's TEXT; every answer of
+		// this chunk is already in its record, and the chunk's syntax is gone.
+		delete run.arch.depthCache;
 	};
 	const size = run.chunk ?? DEFAULT_CHUNK;
 	// A read that fits in one chunk says nothing: a line "3 / 3 files read" on every

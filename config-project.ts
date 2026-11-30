@@ -98,35 +98,47 @@ const openProject = (repoRoot: string, absFiles: readonly string[], arch: Pick<A
 // the repository back in one file at a time, which is the memory this exists to
 // spare. The answer is the same as the whole-repo project's for every fact that is
 // decided inside the chunk or by something the chunk imports.
-const openChunkProject = (
-	repoRoot: string,
-	files: readonly string[],
-	arch: Pick<Arch, "aliases">,
-	repoFiles: readonly string[],
-): Project => {
+type ChunkLoad = {
+	repoFiles?: readonly string[];
+	// Whether the one-hop imports are loaded too. The extraction reads facts that a
+	// type decides, so it needs them; the scan reads syntax (a lookalike's shape) of
+	// the files it checks, and loading the imports of 50 files per chunk re-reads the
+	// same declarations two hundred times over a large repository.
+	hop?: boolean;
+};
+
+// The files whose imports are walked: the chunk's own, unless this project does not
+// need the hop at all.
+const hopFrom = (load: ChunkLoad | undefined, loaded: ReadonlySet<string>): readonly string[] => {
+	if (load?.hop === false) return [];
+
+	return [...loaded];
+};
+
+const chunkProjectOf = (repoRoot: string, files: readonly string[], arch: Pick<Arch, "aliases">, load?: ChunkLoad): Project => {
 	chunkProjects += 1;
 	const project = createTsProject({ repoRoot, aliases: arch.aliases });
 	const failed: string[] = [];
 	const loaded = new Set<string>();
-	const load = (abs: string): void => {
+	const add = (abs: string): void => {
 		const reason = loadOne(project, repoRoot, abs);
 		if (reason !== null) failed.push(reason);
 	};
 	for (const abs of files) {
 		loaded.add(abs);
-		load(abs);
+		add(abs);
 	}
-	for (const abs of [...loaded]) {
+	for (const abs of hopFrom(load, loaded)) {
 		const sf: SourceFile | undefined = project.getSourceFile(abs);
 		if (sf === undefined) continue;
 		for (const source of sourcesOf(sf)) {
-			const rel = resolveImport(sf, source, { repoRoot, aliases: arch.aliases, repoFiles });
+			const rel = resolveImport(sf, source, { repoRoot, aliases: arch.aliases, repoFiles: load?.repoFiles ?? [] });
 			if (rel === null) continue;
 			const dependency = path.join(repoRoot, rel);
 			// One hop: what the chunk's own files import, not what those import.
 			if (loaded.has(dependency)) continue;
 			loaded.add(dependency);
-			load(dependency);
+			add(dependency);
 		}
 	}
 	reportLoadFailures(failed);
@@ -134,9 +146,19 @@ const openChunkProject = (
 	return project;
 };
 
+const openChunkProject = (repoRoot: string, files: readonly string[], arch: Pick<Arch, "aliases">, repoFiles: readonly string[]): Project =>
+	chunkProjectOf(repoRoot, files, arch, { repoFiles });
+
+// The chunk of the SCAN: the files checked, no imports. A check that needs another
+// file's fact asks the index, which is where that fact was written; what still needs
+// syntax — a lookalike's shape — is answered by the file's own declarations.
+const openSyntaxProject = (repoRoot: string, files: readonly string[], arch: Pick<Arch, "aliases">): Project =>
+	chunkProjectOf(repoRoot, files, arch, { hop: false });
+
 export {
 	openProject,
 	openChunkProject,
+	openSyntaxProject,
 	chunkProjectsOpened,
 	resetChunkProjects,
 	boundedRun,

@@ -96,3 +96,26 @@ describe("findingFrom", () => {
 		expect(a.key).toBe(b.key);
 	});
 });
+
+describe("renderReport on a large repository", () => {
+	it("renders a hundred thousand findings without blowing the call stack", () => {
+		// The report of a 20000-file run was one group with ~100k lines: spreading it
+		// into `push` threw "Maximum call stack size exceeded" AFTER the whole run had
+		// finished, and the run reported nothing. The lines are appended one by one.
+		const one = (at) => ({
+			file: `packages/atoms/f${at}.ts`,
+			message: `finding ${at}`,
+			fix: null,
+			what: "pureFunction",
+			entity: "pureFunction",
+			node: "n",
+			rule: "r",
+			key: `k${at}`,
+			pos: { line: 1, column: 1 },
+		});
+		const findings = Array.from({ length: 30000 }, (_, at) => one(at));
+		const text = renderReport(findings, "/repo", { orphans: findings.map((f) => f.file) });
+		expect(text).toContain("#### `pureFunction` — `packages/atoms/f0.ts:1`");
+		expect(text.split("\n").length).toBeGreaterThan(30000);
+	});
+});
