@@ -3,13 +3,13 @@
 // The ONE directory walk: which files of a repo the tool looks at. Scan scope is
 // the tool's (extensions, skipped folders, skipped globs), never the
 // architecture's — so there is one walker and two callers. The recursion itself
-// is the shared one (`@md-code/utils/node/files`): this file only states FA's
+// is the shared one (`@md-code/utils/fs/node`): this file only states FA's
 // scan scope on top of it.
 
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { minimatch } from "minimatch";
-import { walk } from "@md-code/utils/node/files";
+import { walk } from "@md-code/utils/fs";
 import { toRel } from "./imports";
 import { notice } from "@md-code/follow-architecture/report/notices";
 
@@ -55,7 +55,7 @@ const collectFiles = (repoRoot: string, { exts, ignoreDirs, ignoreGlobs = [], ro
 			return [];
 		}
 
-		return walk(dir, exts, ignoreDirs, { dot: true, onUnreadable: unreadable });
+		return walk(dir, { exts, ignoreDirs, dot: true, onUnreadable: unreadable });
 	});
 	const out = files.filter((abs) => extSet.has(path.extname(abs)) && !ignored(toRel(repoRoot, abs)));
 

@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { plugin } from "../../config";
-import { getRuleState } from "../../config-state";
+import { getRuleState } from "../../config/state";
 import { loadArchitecture } from "../../main";
 import { checkIndexed } from "../../index-file";
 import { checkFile } from "../../pipeline";
@@ -95,8 +95,7 @@ const optionsOf = (root: string) => ({
 const validate = (root: string, filename: string): string[] => {
 	const reports: string[] = [];
 	const context = {
-		options: [optionsOf(root)],
-		filename,
+		options: [optionsOf(root)],			cwd: root,		filename,
 		getFilename: () => filename,
 		report: (descriptor: { message: string }) => reports.push(descriptor.message),
 	};

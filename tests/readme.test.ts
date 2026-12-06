@@ -15,7 +15,7 @@ const pluginDir = path.resolve(__dirname, "..");
 const readme = readFileSync(path.join(pluginDir, "README.md"), "utf8");
 const binJs = path.join(pluginDir, "dist", "bin", "follow-architecture.js");
 
-const plugin: any = require("../dist/config.js").plugin;
+const plugin: any = require("../dist/config/index.js").plugin;
 const { parseArgs } = require("../dist/args.js") as { parseArgs: (argv: string[]) => unknown };
 
 const help = spawnSync(process.execPath, [binJs, "--help"], { cwd: pluginDir, encoding: "utf8" });
@@ -33,7 +33,7 @@ const helpFlags = [...new Set(helpText.match(/--[a-z0-9][a-z0-9-]*/g) ?? [])]
 // `--cwd` and `-h` are parsed but absent from the one-line usage synopsis.
 const knownFlags = [...new Set([...helpFlags, "--cwd"])].sort();
 
-const optionKeys: string[] = Object.keys(plugin.rules["follow-architecture"].meta.schema[0].anyOf[1].properties).sort();
+const optionKeys: string[] = Object.keys(plugin.rules["follow-architecture"].meta.schema[0].properties).sort();
 
 const bashBlocks = [...readme.matchAll(/```(?:bash|sh)\n([\s\S]*?)```/g)].map((match) => match[1]);
 

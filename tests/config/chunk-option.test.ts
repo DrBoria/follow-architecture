@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { plugin, ruleOptions } from "../../config";
-import { chunkOf } from "../../config-state";
+import { plugin } from "../../config";
+import { SCHEMA } from "../../config/defaults";
+import { chunkOf } from "../../config/state";
 
 // THE CHUNK IS A RULE OPTION, like `barrelDepth`: how much a run holds at one
 // time is a fact about how big this repository is, not about the code it holds —
@@ -16,7 +17,7 @@ describe("rule option — chunk", () => {
 			if (value.properties?.chunk) found.push(value.properties.chunk);
 			for (const child of Object.values(value)) walk(child);
 		};
-		walk(ruleOptions());
+		walk(SCHEMA);
 
 		expect(found, "the rule must accept `chunk`").toHaveLength(1);
 		expect(found[0]).toMatchObject({ type: "integer", minimum: 1 });

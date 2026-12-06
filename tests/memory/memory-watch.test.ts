@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { DEFAULT_MEMORY_BUDGET, budgetOf, memoryWatch } from "../../memory-watch";
-import { heapLimitMb, memorySink } from "@md-code/utils/node/memory";
+import { DEFAULT_MEMORY_BUDGET, budgetOf, memorySink, memoryWatch } from "../../memory-watch";
+import { heapLimitMb } from "@md-code/utils/process";
 
 // THE RUN'S OWN SAY IN HOW MUCH HEAP IT MAY SPEND. A budget small enough that every
 // look at the heap is "near it" is what makes this testable: what is being checked is

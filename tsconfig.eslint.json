@@ -9,6 +9,7 @@
 		"*.ts",
 		"bin/**/*.ts",
 		"code-entities/**/*.ts",
+		"config/**/*.ts",
 		"css/**/*.ts",
 		"entities/**/*.ts",
 		"frameworks/**/*.ts",

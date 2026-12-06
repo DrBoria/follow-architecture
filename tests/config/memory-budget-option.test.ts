@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { plugin, ruleOptions } from "../../config";
-import { memoryBudgetOf } from "../../config-state";
+import { plugin } from "../../config";
+import { SCHEMA } from "../../config/defaults";
+import { memoryBudgetOf } from "../../config/state";
 
 // THE BUDGET IS A RULE OPTION, next to `chunk`: how much heap a scan of THIS
 // repository may spend is a fact about the repository, not about the code it holds.
@@ -15,7 +16,7 @@ describe("rule option — memoryBudget", () => {
 			if (value.properties?.memoryBudget) found.push(value.properties.memoryBudget);
 			for (const child of Object.values(value)) walk(child);
 		};
-		walk(ruleOptions());
+		walk(SCHEMA);
 
 		expect(found, "the rule must accept `memoryBudget`").toHaveLength(1);
 		expect(found[0]).toMatchObject({ type: "integer", minimum: 1 });

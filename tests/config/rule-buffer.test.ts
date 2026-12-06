@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { plugin } from "../../config";
 import { warmIndex } from "./warm-index";
-import { getRuleState } from "../../config-state";
+import { getRuleState } from "../../config/state";
 
 // THE EDITOR'S TEXT, NOT THE FILE'S. ESLint hands a rule the text it was asked to
 // lint — on an unsaved change that is the buffer, and the buffer is what the reader
@@ -54,8 +54,7 @@ const optionsOf = (root: string) => ({
 const validate = (root: string, filename: string, text?: string): Validation => {
 	const reports: string[] = [];
 	const context = {
-		options: [optionsOf(root)],
-		filename,
+		options: [optionsOf(root)],			cwd: root,		filename,
 		getFilename: () => filename,
 		report: (descriptor: { message: string }) => reports.push(descriptor.message),
 		...(text === undefined ? {} : { sourceCode: { text } }),

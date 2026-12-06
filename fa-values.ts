@@ -4,7 +4,7 @@
 // recognised as ours before it is handed back as a typed one. Pure shape code: it
 // touches no file and knows no run.
 
-import type { Json } from "@md-code/utils/node/index-cache";
+import type { Json } from "./file-index/index-cache";
 import type { Candidate, RecordObject, ReferencesFact } from "@md-code/follow-architecture/entities/facts";
 import type { FileRecord, Parts } from "@md-code/follow-architecture/facts-record";
 

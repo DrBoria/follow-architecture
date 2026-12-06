@@ -44,7 +44,7 @@ import {
 	type ScanScope,
 } from "./fa-index";
 import { adoptEntityIndex, projectsOpened } from "./scan-run";
-import { chunkProjectsOpened, DEFAULT_CHUNK, openSyntaxProject } from "./config-project";
+import { chunkProjectsOpened, DEFAULT_CHUNK, openSyntaxProject } from "./config/project";
 import { readZone, type ZoneArgs } from "./index-read";
 import { memoryWatch, type MemoryWatch } from "./memory-watch";
 import { replayNotices } from "./report/notices";

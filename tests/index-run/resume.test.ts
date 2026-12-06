@@ -7,7 +7,6 @@ import { buildArchitecture } from "../../main";
 import { collectFiles } from "../../utils/files";
 import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "../../utils/pattern";
 import { endRun, openRun } from "../../scan-run";
-import { WHOLE_PROJECT_LIMIT } from "../../config-project";
 import { runIndexed, type RunOut } from "../../index-run";
 
 // A CHUNK IS A PROMISE THAT THE WORK SO FAR SURVIVES. A run that died at file
@@ -19,8 +18,8 @@ import { runIndexed, type RunOut } from "../../index-run";
 
 const hook = vi.hoisted(() => ({ crashOnChunk: 0, opened: 0, read: [] as string[] }));
 
-vi.mock("../../config-project", async (importOriginal) => {
-	const actual = (await importOriginal()) as typeof import("../../config-project");
+vi.mock("../../config/project", async (importOriginal) => {
+	const actual = (await importOriginal()) as typeof import("../../config/project");
 
 	return {
 		...actual,
@@ -46,13 +45,10 @@ vi.mock("../../index-file", async (importOriginal) => {
 	};
 });
 
-// A repository just over the whole-repo limit, so the run really is a chunked one:
-// the limit is what decides that, and a fixture below it would test the path that
-// already worked. The chunk is the rest of the limit, so the fixture reads in two
-// chunks — the first one big enough to be worth keeping, the second the file the
-// crash leaves behind.
-const FILES = WHOLE_PROJECT_LIMIT + 1;
-const CHUNK = WHOLE_PROJECT_LIMIT;
+// A big repository, read in two chunks: the first one big enough to be worth
+// keeping, the second the file the crash leaves behind.
+const FILES = 2501;
+const CHUNK = 2500;
 // A hundred files per folder: a file's `location` fact names its folder's files, so
 // one folder holding the whole fixture would be quadratic for no reason here.
 const relOf = (at: number): string => `src/m${String(Math.floor(at / 100)).padStart(2, "0")}/f${String(at).padStart(4, "0")}.ts`;

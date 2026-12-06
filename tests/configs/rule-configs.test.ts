@@ -6,7 +6,7 @@ import { afterAll, describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 import { loadConfigs } from "../../utils/configs";
-import { ruleOptions } from "../../config";
+import { SCHEMA } from "../../config/defaults";
 
 // TOOL configs are RULE options, not architecture: `tailwind.config.js`,
 // `postcss.config.cjs`, an SCSS entry — files whose CONTENT a rule may need. The
@@ -88,7 +88,7 @@ describe("rule options — configs", () => {
 			if (value.properties?.configs) found.push(value.properties.configs);
 			for (const child of Object.values(value)) walk(child);
 		};
-		walk(ruleOptions());
+		walk(SCHEMA);
 
 		expect(found, "the rule must accept `configs`").toHaveLength(1);
 		expect(found[0]).toMatchObject({ type: "object" });

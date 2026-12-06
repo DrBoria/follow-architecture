@@ -102,11 +102,10 @@ node dist/bin/follow-architecture.js --config architecture.yaml --overview
 Run the `bin/` entry, not `dist/main.js`: `main.js` is the module the `bin` script
 calls — `node dist/main.js` exits 0 and prints nothing.
 
-A full walk of this monorepo can exhaust Node's default heap, which is why the
-package's own product-lint script raises it
-(`NODE_OPTIONS=--max-old-space-size=13312` in `lint:products`). The index run does not
-need that much any more: it reads the repository in chunks and holds one chunk at a
-time — see [Index and memory](#index-and-memory).
+A full walk of this monorepo can exhaust Node's default heap, which is why the rule
+plans its own memory in chunks instead of asking the caller for a bigger heap. The
+index run does not need that much: it reads the repository in chunks and holds one
+chunk at a time — see [Index and memory](#index-and-memory).
 
 ## Command line
 
@@ -1329,12 +1328,11 @@ underlines, on the line the violation starts at.
 | `memoryBudget` | `integer ≥ 1` | `512` | The heap an index run may spend, in MB, before it settles what it has read and carries on (see [Index and memory](#index-and-memory)) |
 | `ignoreDirs` | `string[]` | the tool's list | Folder names not entered, added to `node_modules`, `.git`, `.github` |
 | `ignores` | `string[]` | `[]` | Repo-relative file globs skipped — the repository's own scope, added to the (empty) default |
-| `exportPath` | `string \| false` | `reports/architecture-overview.html` | Where the rule writes its HTML overview; `false` turns it off |
-| `indexPath` | `string \| false` | `.turbo/md-code/file-index.jsonl` | The shared file index; `false` turns the index gate off |
+| `exportPath` | `string \| false` | `false` | Where the rule writes its HTML overview; off unless a path is given |
+| `indexPath` | `string \| false \| null` | `null` | The shared file index; `false` turns the index gate off, `null` derives it (`<exportPath>/index/file-index.jsonl`, or the tool's default file) |
 | `warmIndex` | `boolean` | `true` | `false` never starts a background `pnpm index:warm` |
 
-The option may also be a bare string (`["error", "architecture.yaml"]`), which is the
-same as `{ config: "architecture.yaml" }`. There is no `root` option: the rule anchors
+The option is an object, as it is for the sibling rules. There is no `root` option: the rule anchors
 the repo on the file being linted (`findRepoRoot(dirname(filePath))`, then the working
 directory), which is the only value that is right both in an editor that starts the
 ESLint server in a package directory and in a root-level CLI run. The schema rejects
@@ -1497,7 +1495,7 @@ pure function of the file's content and the architecture.
 | --- | --- | --- |
 | `--out <path>` | Markdown text report | none — the report goes to stdout |
 | `--overview [path]` | self-contained HTML page | `architecture-overview.html`, resolved against the repo root |
-| — | HTML overview from the ESLint rule | `exportPath`, default `reports/architecture-overview.html`; `false` turns it off |
+| — | HTML overview from the ESLint rule | `exportPath`, off by default; a path turns it on, `false` keeps it off |
 
 `--check` turns either CLI run into a CI gate: the same findings, exit code 1 when
 there is at least one.
@@ -1567,8 +1565,6 @@ package folder):
 | `lint` | `eslint .` |
 | `format` | Prettier `--write` over `**/*.{ts,tsx,js,jsx,css,json}` |
 | `format:check` | the same globs with `--check` |
-| `lint:products` | ESLint with `--config eslint.config.cjs` (the repository's own config, from the package root: `cd ../..`) over `packages`, `NODE_OPTIONS=--max-old-space-size=13312`, `LINT_OVERVIEW=0` — the products as rules, findings in the console |
-| `lint:products:overview` | the same run with `LINT_OVERVIEW=1`: identical console output, and each product also writes its page under `reports/` |
 | `overview` | `node dist/bin/follow-architecture.js --overview architecture-overview.html` (needs an `architecture.yaml` in the current folder) |
 | `prepublishOnly` | `build` → `vitest run --no-file-parallelism` |
 
@@ -1578,8 +1574,7 @@ Repo-root commands:
 | --- | --- |
 | `pnpm test:packages` | `turbo test --filter=./packages/*` |
 | `pnpm check:all` | `turbo run build typecheck lint test format:check` |
-| `pnpm lint` | `turbo run lint` (every package's own lint, with the product rules off), then `turbo run lint:products --filter=@md-code/follow-architecture` |
-| `pnpm lint:overview` | the same two phases with `lint:products:overview` — identical console output, plus one `reports/*-overview.html` per product |
+| `pnpm lint` | `eslint` at the root: `eslint.config.cjs` decides the scope (`files`/`ignores`) and every tool option; every product writes its `reports/*-overview.html` in the same run |
 | `pnpm typecheck` | `turbo run typecheck` |
 | `pnpm format:check` | Prettier `--check` over `packages/**/*.{ts,tsx,js,jsx,css,json}` |
 | `pnpm index:warm` | `node scripts/index-warm.mjs` — writes the workspace index (log: `.turbo/md-code/index-warm.log`) |
@@ -1610,3 +1605,24 @@ against `package.json`.
 ## License
 
 [Apache License 2.0](./LICENSE)
+
+## Recent changes
+
+- The option contract lives in `config/defaults.ts` and is the sibling rules' contract:
+  one `DEFAULTS` object, the JSON schema (`PROPERTIES`) right beside it, `SCHEMA` and
+  `withDefaults`. The rule declares `schema: [SCHEMA]` and `defaultOptions: [DEFAULTS]`,
+  the same way `utils-`, `component-` and `entities-uniqueness` do; there is no separate
+  option seam and no bare-string shorthand. The numbers the rest of the package reads
+  (`chunk`, `memoryBudget`, `similarity`, `exts`, `barrelDepth`, the architecture file
+  name) come from that same object — one home, no second literal.
+- The package's config code is one folder: `config/defaults.ts` (the contract),
+  `config/rule.ts` (the ESLint rule), `config/state.ts` (per-repo state),
+  `config/report.ts` (findings accumulation), `config/project.ts` (the ts-morph project)
+  and `config/index.ts` (the plugin). `./config` still resolves; `./config-options` now
+  maps to the contract module.
+- The dead `WHOLE_PROJECT_LIMIT` (2 500 files) is gone: no run ever chose a mode by file
+  count — the extraction always reads the zone in chunks, and the whole-repo project is
+  opened when `references` is asked.
+- `exportPath` is **off by default**: a run writes findings as ESLint messages only.
+  Name a path to write the HTML overview (`exportPath: "reports/architecture-overview.html"`
+  or `configs.with({ overview: "..." })`).

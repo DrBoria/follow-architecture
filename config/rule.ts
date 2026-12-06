@@ -8,25 +8,29 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { minimatch } from "minimatch";
-import { checkIndexed } from "./index-run";
-import { needsUsage } from "./pipeline-facts";
-import { primeUsageIndex } from "./usage-index";
-import { DEFAULT_IGNORE_DIRS } from "./utils/pattern";
-import { renderConfigError } from "./report/cli-report";
-import { isConfigError } from "./report/config-error-guard";
-import { DEBUG_POINTER, reportDebug } from "./report/debug";
-import { findRepoRoot, getRuleState, indexVerdict, indexPathFor, type RuleState } from "./config-state";
-import { requestWarm } from "@md-code/utils/node/index-warm";
-import { openRun } from "./scan-run";
-import { DEFAULT_EXPORT_PATH, reportFor, recordFindings } from "./config-report";
-import { RULE_SCHEMA, optionsOf, type RuleOptions } from "./config-options";
-import { fieldOf } from "./utils/field";
-import type { Finding } from "./entities/findings";
-import type { Arch } from "./entities/architecture";
+import { checkIndexed } from "../index-run";
+import { needsUsage } from "../pipeline-facts";
+import { primeUsageIndex } from "../usage-index";
+import { DEFAULT_IGNORE_DIRS } from "../utils/pattern";
+import { findRepoRoot, getRuleState, indexVerdict, indexPathFor, type RuleState } from "./state";
+import { requestWarm } from "../file-index/index-warm";
+import { openRun } from "../scan-run";
+import { reportFor, recordFindings } from "./report";
+import { DEFAULTS, SCHEMA, withDefaults, type RuleOptions } from "./defaults";
+import { fieldOf } from "../utils/field";
+import { canonicalRoot } from "@md-code/utils/fs";
+import { installFailureHandler } from "@md-code/utils/errors";
+import type { Finding } from "../entities/findings";
+import type { Arch } from "../entities/architecture";
+
+// The one global failure handler of this workspace is installed as soon as the
+// plugin loads: anything that escapes this rule ends in one announced line.
+installFailureHandler();
 
 // The slice of ESLint's rule context this rule reads.
 type RuleContext = {
-	options: (string | RuleOptions)[];
+	options: RuleOptions[];
+	cwd?: string;
 	filename?: string;
 	getFilename: () => string;
 	// ESLint hands the rule the TEXT it was asked to lint — the editor's buffer on
@@ -57,25 +61,10 @@ const skipped = (rel: string, opts: RuleOptions): boolean => {
 	return Boolean(opts.include?.length) && !opts.include.some((g) => minimatch(rel, g));
 };
 
-// A broken config is the reader's to fix, and they fix it in an editor — so it
-// is REPORTED as one error on the file being linted, in the same words the CLI
-// prints. Throwing instead buried the sentence in an ESLint stack trace. A
-// crash of the engine itself is not a sentence and is left to throw.
-const stateOrReport = (
-	repoRoot: string,
-	opts: RuleOptions,
-	context: RuleContext,
-): RuleState | { Program: (node: FieldValueNode) => void } => {
-	try {
-		return getRuleState(repoRoot, opts);
-	} catch (error) {
-		const e = error instanceof Error ? error : new Error(String(error));
-		if (!isConfigError(e)) throw error;
-		const message = renderConfigError(e);
-
-		return { Program: (node) => context.report({ node, message }) };
-	}
-};
+// The state of the repo, or a THROWN config error: a broken config is not a
+// verdict about the code, so nothing here swallows it — the process-level failure
+// handler (installed when the plugin loads) is the only place a failure is printed.
+const stateOrReport = (repoRoot: string, opts: RuleOptions): RuleState => getRuleState(repoRoot, opts);
 
 // The one message a cold workspace gets, on the file in front of the reader: line 1, no
 // range, so it can never be read as a finding about a declaration. The words are the
@@ -157,41 +146,25 @@ const earlyAnswer = (
 	context: RuleContext,
 ): Record<string, (node: FieldValueNode) => void> | null => {
 	if (skipped(rel, opts)) return {};
-	// `config-error` falls through on purpose: `stateOrReport` renders it below, in the
-	// same words the command line prints.
+	// `config-error` falls through on purpose: `stateOrReport` throws it, and the
+	// process-level failure handler is the only place it is printed.
 	if (indexVerdict(repoRoot, opts, rel).state === "cold") return coldAnswer(repoRoot, opts, context);
 
 	return null;
 };
 
+// THE ROOT IS WHAT ESLINT WAS POINTED AT — its cwd — exactly as the sibling rules
+// read it. Nothing is searched for: the architecture file is a PARAMETER and may
+// live in another repository; holding it never moves the analysis.
 const create = (context: RuleContext): Record<string, (node: FieldValueNode) => void> => {
-	const opts = optionsOf(context.options[0]);
+	const opts = withDefaults(context.options[0]);
+	const repoRoot = canonicalRoot(String(context.cwd ?? process.cwd()));
 	const filePath = context.filename ?? context.getFilename();
-	// Anchor on the file, not on cwd: the ESLint server's cwd can be any ancestor
-	// directory, while the architecture file sits at the repo root. A named
-	// config file is the anchor; the default names are the fallback.
-	const namedConfig = typeof opts.config === "string" ? path.basename(opts.config) : null;
-	const repoRoot = findRepoRoot(path.dirname(filePath), namedConfig);
 	const rel = path.relative(repoRoot, filePath).split(path.sep).join("/");
 
-	// A crash of the engine is the DEBUG REPORT in the terminal and ONE finding on the
-	// file in front of the reader — the lint server keeps running, the failure is
-	// named, and the block is what an issue is made of.
-	try {
-		return createChecked(context, opts, filePath, repoRoot, rel);
-	} catch (error) {
-		const e = error instanceof Error ? error : new Error(String(error));
-		reportDebug({ phase: "check", file: rel, message: e.message, error: e }, { mode: "eslint", config: typeof opts.config === "string" ? opts.config : null });
-
-		return {
-			Program: (node) =>
-				context.report({
-					node,
-					message: `the architecture rule failed: ${e.message}\n${DEBUG_POINTER}`,
-					loc: { start: { line: 1, column: 0 }, end: { line: 1, column: 0 } },
-				}),
-		};
-	}
+	// The rule never catches a failure: a broken config or a crash is THROWN, and the
+	// process-level handler installed above turns it into one human-readable line.
+	return createChecked(context, opts, filePath, repoRoot, rel);
 };
 
 const createChecked = (
@@ -203,8 +176,7 @@ const createChecked = (
 ): Record<string, (node: FieldValueNode) => void> => {
 	const early = earlyAnswer(repoRoot, opts, rel, context);
 	if (early !== null) return early;
-	const state = stateOrReport(repoRoot, opts, context);
-	if ("Program" in state) return state;
+	const state = stateOrReport(repoRoot, opts);
 	const { arch, scanned, repoFiles, dedupe, index } = state;
 	// Make this repo the current run: the pipeline asks `scan-run` for the shards
 	// its per-file work reads, and lint sessions interleave repos.
@@ -222,7 +194,7 @@ const createChecked = (
 	// The report is the run's, not the file's: accumulate, write on the way out,
 	// into `exportPath`. `false` disables the file and leaves the findings to
 	// ESLint only.
-	const exportPath = opts.exportPath === false ? null : (opts.exportPath ?? DEFAULT_EXPORT_PATH);
+	const exportPath = opts.exportPath === false ? null : opts.exportPath;
 	if (exportPath) {
 		const architecturePath = typeof opts.config === "string" ? path.resolve(repoRoot, opts.config) : null;
 		recordFindings(reportFor(repoRoot, exportPath, state, architecturePath), rel, findings);
@@ -236,8 +208,9 @@ const rule = {
 	meta: {
 		type: "problem",
 		docs: { description: "Enforces the architecture defined in architecture.yaml (or architecture.json)" },
-		schema: RULE_SCHEMA,
+		schema: [SCHEMA],
 	},
+	defaultOptions: [DEFAULTS],
 	create,
 };
 

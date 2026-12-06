@@ -78,8 +78,7 @@ describe("configs.with — exportPath and the index it implies", () => {
 		const root = repo();
 		const file = path.join(root, "src/a.ts");
 		const reports: { message: string }[] = [];
-		const context = {
-			options: [{ config: "architecture.yaml", exportPath: "reports", warmIndex: false }],
+		const context = {				cwd: root,			options: [{ config: "architecture.yaml", exportPath: "reports", warmIndex: false }],
 			filename: file,
 			getFilename: () => file,
 			report: (descriptor: { message: string }) => reports.push(descriptor),

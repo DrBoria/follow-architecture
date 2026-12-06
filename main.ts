@@ -32,7 +32,7 @@ import type { Arch, RawArch, RawNode } from "./entities/architecture";
 import type { ScanScope } from "./fa-index";
 import type { Finding } from "./entities/findings";
 import type { SeenStore } from "./utils/seen";
-import type { RuleOptions } from "./config-options";
+import type { RuleOptions } from "./config/defaults";
 
 // The report layer owns its payload; the input contract is the ONE entity
 // (`entities/overview`), so the rule path and the CLI hand it the same shape.
@@ -203,12 +203,11 @@ const readConfigText = (file: string): string => {
 	}
 };
 
-// A config may arrive as a path, as the raw object, or as the rule's own
-// options bag (which carries the architecture's sections beside the tool's).
-// All three are read here: a `file` key names a path to load; anything else is
-// built from the sections it carries. The sections view is taken at this
-// boundary — the record's keys are the data the normalizers validate.
-const loadArchitecture = (config: string | RawArch | RuleOptions | null | undefined): Arch => {
+// A config may arrive as a path or as the raw object (a config handed straight to
+// a CLI call): a `file` key names a path to load; anything else is built from the
+// sections it carries. The sections view is taken at this boundary — the record's
+// keys are the data the normalizers validate.
+const loadArchitecture = (config: string | RawArch | null | undefined): Arch => {
 	if (isObj(config) && typeof config.file === "string") return loadArchitecture(config.file);
 	if (typeof config !== "string") {
 		const sections: ArchSections = config ?? {};

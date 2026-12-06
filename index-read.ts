@@ -20,16 +20,18 @@
 // point keeps every chunk it finished, and the next run's plan finds those files
 // fresh — the restart reads only the rest.
 
-import { progressLine } from "@md-code/utils/node/chunk";
 import { keepFacts, settle, type Index, type Light } from "./fa-index";
 import type { MemoryWatch } from "./memory-watch";
 import { summaryOf } from "./fa-values";
 import { slimmable, type FileRecord } from "./facts-record";
-import { DEFAULT_CHUNK, openChunkProject } from "./config-project";
+import { DEFAULT_CHUNK, openChunkProject } from "./config/project";
 import { addPieces, addSummary, readOne } from "./index-file";
 import type { RunArgs } from "./index-run";
 import type { ProjectEntityIndex } from "./code-entities/project";
 import type { Project } from "ts-morph";
+
+/** The line a long walk prints: this run's own words for where it is. */
+const progressLine = (read: number, total: number): string => `index: ${read} / ${total} files read\n`;
 
 type ZoneArgs = {
 	run: RunArgs;

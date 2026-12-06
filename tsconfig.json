@@ -27,6 +27,7 @@
 		"code-entities/**/*.ts",
 		"css/**/*.ts",
 		"entities/**/*.ts",
+		"file-index/**/*.ts",
 		"frameworks/**/*.ts",
 		"rules/**/*.ts",
 		"nodes/**/*.ts",

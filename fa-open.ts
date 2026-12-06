@@ -7,19 +7,29 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
+import { walk } from "@md-code/utils/fs";
 import {
 	forgetIndexes,
-	hashJson,
-	hashSnapshot,
 	openIndexSection,
 	toolFingerprint,
 	type FileStamp,
 	type Json,
 	type Opened,
 	type SectionEntry,
-} from "@md-code/utils/node/index-cache";
+} from "./file-index/index-cache";
 import { DEFAULT_SIMILARITY } from "@md-code/follow-architecture/utils/pattern";
 import type { Arch } from "@md-code/follow-architecture/entities/architecture";
+import { hashJson } from "@md-code/utils/hash";
+import { digest, hashSnapshot } from "@md-code/utils/hash/node";
+
+// The scope of the tool's OWN code hash — what `hashSnapshot` reads from the
+// compiled package to tell whether stored facts are still ours. Folders the walk
+// never descends into and extensions it keeps are this tool's storage decisions,
+// handed to `@md-code/utils/hash/node` as arguments; the width is the one every
+// hash of this tool's artifacts keeps.
+const CODE_SKIP_DIRS: readonly string[] = Object.freeze(["node_modules", "dist", "build", "out", "coverage"]);
+const CODE_EXTS: readonly string[] = Object.freeze([".js", ".ts"]);
+const HASH_CHARS = 16;
 
 const SECTION_NAME = "fa";
 // The file's classified pieces: the bulk of the index, and the one part a run
@@ -142,7 +152,15 @@ const toolCache = new Map<string, string>();
 let codeHash: string | null = null;
 
 const codeSnapshot = (): string => {
-	if (codeHash === null) codeHash = hashSnapshot([__dirname], [".js", ".ts"]);
+	if (codeHash === null)
+		codeHash = hashSnapshot({
+			dirs: [__dirname],
+			exts: CODE_EXTS,
+			skipDirs: CODE_SKIP_DIRS,
+			walk,
+			platform: process.platform,
+			chars: HASH_CHARS,
+		});
 
 	return codeHash;
 };
@@ -184,7 +202,7 @@ const configHashOf = (args: OpenArgs): string => {
 	}
 	const known = perArch.get(key);
 	if (known !== undefined) return known;
-	const value = hashJson(configSnapshot(args));
+	const value = hashJson(configSnapshot(args), HASH_CHARS, digest);
 	perArch.set(key, value);
 
 	return value;

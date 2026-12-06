@@ -13,7 +13,7 @@ import {
 	type Opened,
 	type SectionEntry,
 	type WriteResult,
-} from "@md-code/utils/node/index-cache";
+} from "./file-index/index-cache";
 import { jsonOf, nodePathOf, slimRecord, type Light, type Usage } from "./fa-values";
 import { notice } from "./report/notices";
 import { reportDebug } from "./report/debug";

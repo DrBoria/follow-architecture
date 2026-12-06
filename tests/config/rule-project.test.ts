@@ -45,8 +45,7 @@ const optionsOf = (root: string, index: boolean = true) => ({
 const validate = (root: string, filename: string, index: boolean = true): string[] => {
 	const reports: string[] = [];
 	const context = {
-		options: [optionsOf(root, index)],
-		filename,
+		options: [optionsOf(root, index)],			cwd: root,		filename,
 		getFilename: () => filename,
 		report: (descriptor: { message: string }) => reports.push(descriptor.message),
 	};

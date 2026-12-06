@@ -1,5 +1,6 @@
 import * as configError from "@md-code/follow-architecture/report/configErrors";
 import { IGNORE_DIRS, IGNORE_PATHS } from "@md-code/follow-architecture/ignore";
+import { DEFAULTS } from "../config/defaults";
 
 // Glob → regex and the naming-convention placeholder machinery shared by
 // every entity that matches file paths (nodes, rules, fileSpecs).
@@ -16,9 +17,9 @@ const DEFAULT_IGNORE_PATHS = IGNORE_PATHS;
 // the tool's code: `--ext <ext>` / the rule's `exts` add to this list.
 // How much a folder has to look like a declared entity before a rule may offer it
 // as a destination (see nodes/similar.js). A rule option; this is the default.
-const DEFAULT_SIMILARITY = 0.6;
+const DEFAULT_SIMILARITY = DEFAULTS.similarity;
 
-const DEFAULT_EXTS = [".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".vue", ".svelte"];
+const DEFAULT_EXTS = [...DEFAULTS.exts];
 
 // Brace expansion: `{a,b,c}` → alternation of the alternatives. Nested
 // braces are not supported (no architecture needs them).

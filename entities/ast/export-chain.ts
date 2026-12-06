@@ -17,6 +17,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Node, type Project, type SourceFile, type Statement } from "ts-morph";
 import { exportsOf } from "./file-exports";
+import { DEFAULTS } from "../../config/defaults";
 import { importNameModules } from "./resolve";
 import { loadSourceFile, type AliasMap } from "./project";
 import type { ExportFact } from "@md-code/follow-architecture/entities/facts";
@@ -25,7 +26,7 @@ import type { ExportFact } from "@md-code/follow-architecture/entities/facts";
 // than this is not followed. Eight re-exports is deeper than any barrel in the repo;
 // a tenth is a mistake, not a chain. The rule option `barrelDepth` and the CLI's
 // `--barrel-depth` move it; the architecture never states it.
-const DEFAULT_BARREL_DEPTH = 8;
+const DEFAULT_BARREL_DEPTH = DEFAULTS.barrelDepth;
 
 // What resolving a name needs: the file's own collect options (its place in the
 // repo plus the run's project, which answers "what does this other file export").

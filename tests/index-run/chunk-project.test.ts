@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildArchitecture } from "../../main";
 import { collectFiles } from "../../utils/files";
 import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "../../utils/pattern";
-import { WHOLE_PROJECT_LIMIT, boundedRun, chunkProjectsOpened, openChunkProject } from "../../config-project";
+import { chunkProjectsOpened, openChunkProject } from "../../config/project";
 import { endRun, openRun, projectsOpened } from "../../scan-run";
 import { runIndexed, type RunOut } from "../../index-run";
 import type { Arch } from "../../entities/architecture";
@@ -20,7 +20,7 @@ import type { Arch } from "../../entities/architecture";
 // is the whole repo again, by another name.
 //
 // The tests below pin the two halves down: what a chunk project CONTAINS, and that
-// the limit is what decides whether a run uses one at all.
+// a run reads the zone in chunks and never builds one project over the repo.
 
 const SCOPE = { exts: DEFAULT_EXTS, ignoreDirs: DEFAULT_IGNORE_DIRS, ignoreGlobs: DEFAULT_IGNORE_PATHS };
 
@@ -64,6 +64,10 @@ const rel = (root: string, abs: string): string => path.relative(root, abs).spli
 // A repo-relative path for a big fixture: a hundred files per folder.
 const spreadRel = (at: number): string => `src/m${String(Math.floor(at / 100)).padStart(2, "0")}/f${String(at).padStart(4, "0")}.ts`;
 
+// How many files the "big repo" case reads: more than one chunk of 50, which is all
+// this case needs — there is no size limit deciding a mode any more.
+const BIG_FILES = 2501;
+
 describe("the chunk project", () => {
 	it("holds the chunk's own files and the files they import — nothing else", () => {
 		const root = makeFixture(FILES);
@@ -88,13 +92,8 @@ describe("the chunk project", () => {
 	});
 });
 
-describe("the limit decides the mode", () => {
-	it("the limit itself is the last whole-repo size", () => {
-		expect(boundedRun(WHOLE_PROJECT_LIMIT)).toBe(false);
-		expect(boundedRun(WHOLE_PROJECT_LIMIT + 1)).toBe(true);
-	});
-
-	it("below it the whole repo is never built either: the extraction is a chunk at a time", () => {
+describe("a run reads in chunks", () => {
+	it("a small repo is never loaded as one whole-repo project either: the extraction is a chunk at a time", () => {
 		const root = makeFixture(FILES);
 		const arch = archOf(root);
 		const absFiles = collectFiles(root, SCOPE);
@@ -109,20 +108,20 @@ describe("the limit decides the mode", () => {
 		}
 
 		// A small repo reads in one chunk project and builds no whole-repo project:
-		// the limit decides only whether `references` can be asked (see `chunked` in
-		// `index-run`), never how much of the repo a pass holds.
+		// whether `references` can be asked is `index-run`'s own decision, never how
+		// much of the repo a pass holds.
 		expect(chunkProjectsOpened()).toBeGreaterThan(0);
 		expect(projectsOpened()).toBe(0);
 	});
 
 	it(
-		"above it a run opens chunk projects and never the whole repo",
+		"a big repo opens chunk projects and never the whole repo",
 		() => {
 			// The progress lines are this case's own (they are `progress.test.ts`'s
 			// subject): kept out of the output here.
 			vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 			const files: Record<string, string> = {};
-			const count = WHOLE_PROJECT_LIMIT + 1;
+			const count = BIG_FILES;
 			// Folders of a hundred: a file's `location` fact names its folder's files,
 			// so one folder holding all of them would make the fixture quadratic for
 			// no reason this test cares about.

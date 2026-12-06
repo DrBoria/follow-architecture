@@ -282,6 +282,7 @@ describe("config — the editor gets the same sentence as the CLI", () => {
 		fs.writeFileSync(filename, "export const a = 1;\n");
 		const reported = [];
 		const visitors = plugin.rules["follow-architecture"].create({
+			cwd: dir,
 			options: [{ config: "architecture.yaml" }],
 			filename,
 			report: (message) => reported.push(message),
@@ -300,6 +301,7 @@ describe("config — the editor gets the same sentence as the CLI", () => {
 		const filename = path.join(dir, "nowhere.ts");
 		const error = messageOf(() =>
 			plugin.rules["follow-architecture"].create({
+				cwd: dir,
 				options: [{ config: "architecture.yaml" }],
 				filename,
 				report: () => {},
@@ -336,6 +338,8 @@ describe("config — a config may be called anything, and it anchors the repo", 
 		const { dir, repo } = makeRepo();
 		const filename = path.join(repo, "src", "a.ts");
 		const visitors = plugin.rules["follow-architecture"].create({
+			// The tree ESLint was pointed at: the one the file lives in.
+			cwd: repo,
 			// The subject is WHICH file the run anchors on, not the index: no index, so
 			// the cold gate cannot answer first.
 			options: [{ config: "arch.custom.yaml", exportPath: false, indexPath: false }],

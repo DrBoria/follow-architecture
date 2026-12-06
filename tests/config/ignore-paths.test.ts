@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { IGNORE_DIRS, IGNORE_PATHS } from "../../ignore";
 import { collectFiles } from "../../utils/files";
 import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "../../utils/pattern";
-import { getRuleState } from "../../config-state";
+import { getRuleState } from "../../config/state";
 
 // THE SCAN SCOPE IS TWO THINGS, and only one of them is the tool's.
 //

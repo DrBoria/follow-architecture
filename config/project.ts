@@ -1,11 +1,11 @@
 "use strict";
 
-// The ts-morph project a run works on, and how much of the repo that is. Below the
-// limit it is the WHOLE repo, loaded once, with the YAML aliases handed to the
-// compiler. `references` asks who uses a name, and that question is about every
-// file — a project holding one file answers "nobody" for a helper the rest of the
-// repo calls, and the answer changes depending on which file linted first. Above
-// the limit that project is the run's memory, so the run reads chunk by chunk.
+// The ts-morph project a run works on: the WHOLE repo, loaded once, with the YAML
+// aliases handed to the compiler. `references` asks who uses a name, and that
+// question is about every file — a project holding one file answers "nobody" for
+// a helper the rest of the repo calls, and the answer changes depending on which
+// file linted first. Chunking is the index run's own decision (`index-run`), not
+// this project's: a chunk here answers only about the chunk.
 //
 // A file that cannot be read is NOT skipped silently: a missing file is missing
 // from every answer the tool gives, so the run says which ones, the same way it
@@ -13,31 +13,25 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { createTsProject, loadSourceFile } from "./entities/ast";
-import { sourcesOf } from "./closure-project";
-import { resolveImport, toRel } from "./utils/imports";
-import { notice } from "./report/notices";
-import { reasonOf } from "./utils/reason";
+import { DEFAULTS } from "./defaults";
+import { createTsProject, loadSourceFile } from "../entities/ast";
+import { sourcesOf } from "../closure-project";
+import { resolveImport, toRel } from "../utils/imports";
+import { notice } from "../report/notices";
+import { reasonOf } from "../utils/reason";
 import type { Project, SourceFile } from "ts-morph";
-import type { Arch } from "./entities/architecture";
+import type { Arch } from "../entities/architecture";
 
 const REPORTED_LOAD_FAILURES = 10;
 
-// THE CHUNK AND THE LIMIT — the two numbers that decide how much of the repo a run
-// holds at one time. The chunk is also a rule option (`chunk` in the ESLint config)
-// and a flag (`--chunk`), because how big a chunk should be is a fact about this
-// repository; the limit is the tool's own, because below it the whole-repo project
-// is what every answer has always been computed on.
-const DEFAULT_CHUNK = 50;
-const WHOLE_PROJECT_LIMIT = 2500;
+// THE CHUNK — how many files a chunk project holds. A rule option (`chunk` in the
+// ESLint config) and a flag (`--chunk`), because how big a chunk should be is a
+// fact about this repository; the default is the contract's.
+const DEFAULT_CHUNK = DEFAULTS.chunk;
 
-// Above the limit a run reads the zone in chunks: a project over every file of a
-// large repository is what the owner's run died of (12 GB of heap, nothing saved).
-const boundedRun = (fileCount: number): boolean => fileCount > WHOLE_PROJECT_LIMIT;
-
-// How many chunk projects this run built. The tests read it: the difference between
-// one project over the repo and one per chunk is the whole point of the limit, and
-// it should not have to be measured in megabytes.
+// How many chunk projects this run built. The tests read it: one project over the
+// repo versus one per chunk is a difference that should not have to be measured in
+// megabytes.
 let chunkProjects = 0;
 const chunkProjectsOpened = (): number => chunkProjects;
 const resetChunkProjects = (): void => {
@@ -161,7 +155,5 @@ export {
 	openSyntaxProject,
 	chunkProjectsOpened,
 	resetChunkProjects,
-	boundedRun,
 	DEFAULT_CHUNK,
-	WHOLE_PROJECT_LIMIT,
 };

@@ -14,17 +14,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // (follow-architecture, utils/entities/component-uniqueness) are NOT wired here:
 // each of them builds a repo-wide state, so running them from every package
 // config meant 7 whole-repo FA scans per lint. They run in ONE process, over the
-// whole workspace, from the repository's own `eslint.config.cjs` (root scripts
-// `lint` / `lint:overview`) — this package included.
+// whole workspace, from the repository's own `eslint.config.cjs` (`pnpm lint`) —
+// this package included.
 const SOURCES = [
 	"*.ts",
 	"bin/**/*.ts",
-	"css/**/*.ts",
-	"frameworks/**/*.ts",
-	"rules/**/*.ts",
-	"nodes/**/*.ts",
 	"code-entities/**/*.ts",
+	"config/**/*.ts",
+	"css/**/*.ts",
 	"entities/**/*.ts",
+	"frameworks/**/*.ts",
+	"nodes/**/*.ts",
+	"rules/**/*.ts",
 	"utils/**/*.ts",
 	"report/**/*.ts",
 	"report/user-report/src/**/*.{ts,tsx}",

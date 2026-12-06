@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildArchitecture } from "../../main";
 import { collectFiles } from "../../utils/files";
 import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "../../utils/pattern";
-import { WHOLE_PROJECT_LIMIT } from "../../config-project";
 import { endRun, openRun } from "../../scan-run";
 import { runIndexed } from "../../index-run";
 
@@ -18,6 +17,9 @@ const SCOPE = { exts: DEFAULT_EXTS, ignoreDirs: DEFAULT_IGNORE_DIRS, ignoreGlobs
 
 // A repo-relative path for a big fixture: a hundred files per folder.
 const spreadRel = (at: number): string => `src/m${String(Math.floor(at / 100)).padStart(2, "0")}/f${String(at).padStart(4, "0")}.ts`;
+
+// More files than one chunk: the run must report each chunk it finishes.
+const FILE_COUNT = 2501;
 
 let made: string[] = [];
 
@@ -64,14 +66,14 @@ describe("progress on stderr", () => {
 	it(
 		"says how many files are read after every chunk",
 		() => {
-			const root = makeFixture(WHOLE_PROJECT_LIMIT + 1);
+			const root = makeFixture(FILE_COUNT);
 			vi.spyOn(process.stderr, "write").mockImplementation(() => true);
 
 			runOnce(root, 2000);
 
 			expect(progressLines()).toEqual([
-				`index: 2000 / ${WHOLE_PROJECT_LIMIT + 1} files read`,
-				`index: ${WHOLE_PROJECT_LIMIT + 1} / ${WHOLE_PROJECT_LIMIT + 1} files read`,
+				`index: 2000 / ${FILE_COUNT} files read`,
+				`index: ${FILE_COUNT} / ${FILE_COUNT} files read`,
 			]);
 		},
 		240_000,

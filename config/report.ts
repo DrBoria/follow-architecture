@@ -13,22 +13,20 @@
 
 import * as path from "node:path";
 import * as fs from "node:fs";
-import { notice } from "./report/notices";
-import { wholeRepoProject } from "./scan-run";
-import { reasonOf } from "./utils/reason";
-import { fieldOf } from "./utils/field";
-import { collectOverviewData as collectRaw, writeOverview as writeRaw } from "./report/user-report";
+import { notice } from "../report/notices";
+import { wholeRepoProject } from "../scan-run";
+import { reasonOf } from "../utils/reason";
+import { fieldOf } from "../utils/field";
+import { collectOverviewData as collectRaw, writeOverview as writeRaw } from "../report/user-report";
 import type { Project } from "ts-morph";
-import type { Arch } from "./entities/architecture";
-import type { Finding } from "./entities/findings";
-import type { RuleState } from "./config-state";
+import type { Arch } from "../entities/architecture";
+import type { Finding } from "../entities/findings";
+import type { RuleState } from "./state";
 
 // The report layer owns its payload; the input contract is the ONE entity
 // (`entities/overview`), so the rule path and the CLI hand it the same shape.
 const collectOverviewData = collectRaw;
 const writeOverview = writeRaw;
-
-const DEFAULT_EXPORT_PATH = "reports/architecture-overview.html";
 
 // One output file's accumulation: the findings per file, and the run state the
 // overview is built from.
@@ -153,4 +151,4 @@ const recordFindings = (bucket: ReportBucket, file: string, findings: readonly F
 	if (typeof bucket.timer.unref === "function") bucket.timer.unref();
 };
 
-export { DEFAULT_EXPORT_PATH, reportFor, recordFindings };
+export { reportFor, recordFindings };

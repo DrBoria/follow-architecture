@@ -7,7 +7,7 @@
 //
 // Every entry is a directory NAME, matched at any depth (see `walk`): generated
 // output, installed dependencies and tooling/config folders, none of which is
-// under the architecture contract. `utils/node/files` keeps dot-entries out by
+// under the architecture contract. `utils/node/fs` keeps dot-entries out by
 // default; the dot folders that ARE scanned here (`.github`, `.changeset`, …)
 // are listed precisely because the walk visits dot-entries for this tool.
 const IGNORE_DIRS: readonly string[] = [

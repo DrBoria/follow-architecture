@@ -24,7 +24,7 @@
 // one process: a run is a NAMED entry (one per repo root), and the rule hands its
 // project in instead of letting this module open a second copy.
 
-import { openProject, resetChunkProjects } from "./config-project";
+import { openProject, resetChunkProjects } from "./config/project";
 import type { Project } from "ts-morph";
 import type { Arch } from "./entities/architecture";
 import type { ProjectEntityIndex } from "./code-entities/project";

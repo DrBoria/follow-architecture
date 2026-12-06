@@ -39,8 +39,7 @@ type Report = { message: string; loc?: { start: { line: number } } };
 
 const validate = (root: string, filename: string, options: Record<string, unknown> = {}): Report[] => {
 	const reports: Report[] = [];
-	const context = {
-		options: [{ config: "architecture.yaml", exportPath: false, indexPath: path.join(root, ".turbo/md-index.jsonl"), ...options }],
+	const context = {			cwd: root,		options: [{ config: "architecture.yaml", exportPath: false, indexPath: path.join(root, ".turbo/md-index.jsonl"), ...options }],
 		filename,
 		getFilename: () => filename,
 		report: (descriptor: Report) => reports.push(descriptor),

@@ -8,22 +8,22 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { canonicalRoot, loadArchitecture } from "./main";
-import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS, DEFAULT_SIMILARITY } from "./utils/pattern";
-import { DEFAULT_BARREL_DEPTH } from "./entities/ast/export-chain";
-import { limitNotPositiveInteger } from "./report/configErrors";
-import { toRel } from "./utils/imports";
-import { collectFiles } from "./utils/files";
-import { registryFromIndex } from "./index-file";
-import { openRun, useRegistrySource } from "./scan-run";
-import { DEFAULT_CHUNK } from "./config-project";
-import { DEFAULT_MEMORY_BUDGET } from "./memory-watch";
-import { handleOf, openFactsIndex, OUT_NAME, OUT_VERSION, PEERS_NAME, PEERS_VERSION, SECTION_NAME, SECTION_VERSION, type Index, type ScanScope } from "./fa-open";
-import { indexPathOf, resolveIndexFile, sectionGate } from "@md-code/utils/node/index-cache";
-import { isConfigError } from "./report/config-error-guard";
-import type { Arch } from "./entities/architecture";
-import type { SeenStore } from "./utils/seen";
-import type { RuleOptions } from "./config-options";
+import { canonicalRoot, loadArchitecture } from "../main";
+import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS, DEFAULT_SIMILARITY } from "../utils/pattern";
+import { DEFAULT_BARREL_DEPTH } from "../entities/ast/export-chain";
+import { limitNotPositiveInteger } from "../report/configErrors";
+import { toRel } from "../utils/imports";
+import { collectFiles } from "../utils/files";
+import { registryFromIndex } from "../index-file";
+import { openRun, useRegistrySource } from "../scan-run";
+import { DEFAULT_CHUNK } from "./project";
+import { DEFAULT_MEMORY_BUDGET } from "../memory-watch";
+import { handleOf, openFactsIndex, OUT_NAME, OUT_VERSION, PEERS_NAME, PEERS_VERSION, SECTION_NAME, SECTION_VERSION, type Index, type ScanScope } from "../fa-open";
+import { indexPathOf, resolveIndexFile, sectionGate } from "../file-index/index-cache";
+import { isConfigError } from "../report/config-error-guard";
+import type { Arch } from "../entities/architecture";
+import type { SeenStore } from "../utils/seen";
+import type { RuleOptions } from "./defaults";
 
 // The config is DATA. `.js` is not here on purpose: a config that has to be
 // evaluated is a second format, and this engine reads one (YAML/JSON).
@@ -112,7 +112,7 @@ const stateKey = (repoRoot: string, opts: RuleOptions): string => `${repoRoot}\u
 const archCache = new Map<string, Arch>();
 
 const cachedArch = (repoRoot: string, config: string, opts: RuleOptions): Arch => {
-	const file = path.isAbsolute(config) ? config : path.resolve(repoRoot, config);
+	const file = canonicalRoot(path.isAbsolute(config) ? config : path.resolve(repoRoot, config));
 	const similarity = typeof opts.similarity === "number" ? opts.similarity : DEFAULT_SIMILARITY;
 	const key = `${file}\u0000${similarity}\u0000${barrelDepthOf(opts)}`;
 	const known = archCache.get(key);
@@ -123,13 +123,7 @@ const cachedArch = (repoRoot: string, config: string, opts: RuleOptions): Arch =
 	return arch;
 };
 
-const archOf = (repoRoot: string, opts: RuleOptions): Arch => {
-	const config = opts.config;
-	if (typeof config === "string") return cachedArch(repoRoot, config, opts);
-	if (config != null) return loadArchitecture(config);
-
-	return loadArchitecture(opts);
-};
+const archOf = (repoRoot: string, opts: RuleOptions): Arch => cachedArch(repoRoot, opts.config, opts);
 
 // The TOOL's scan scope: its defaults, extended by the rule's options — never the
 // architecture, which describes code, not how to find it. Used twice, and by the

@@ -9,8 +9,8 @@ import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS } from "../../u
 import { endRun, openRun, projectsOpened } from "../../scan-run";
 import { runIndexed } from "../../index-run";
 import { checkIndexed, registryFromIndex } from "../../index-file";
-import { findRepoRoot, getRuleState, indexVerdict } from "../../config-state";
-import { forgetIndexes, openIndexSection, writeSection, type Json } from "@md-code/utils/node/index-cache";
+import { findRepoRoot, getRuleState, indexVerdict } from "../../config/state";
+import { forgetIndexes, openIndexSection, writeSection, type Json } from "../../file-index/index-cache";
 import type { Arch } from "../../entities/architecture";
 import type { Finding } from "../../entities/findings";
 

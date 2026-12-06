@@ -1,7 +1,7 @@
 "use strict";
 
 // WHERE A FILE'S FACTS AND ITS VERDICTS LIVE BETWEEN RUNS: two sections of the
-// shared repo index, one record per file. `@md-code/utils/node/index-cache` owns
+// shared repo index, one record per file. `file-index/index-cache` owns
 // the file, the lock, the header and the freshness test; this module names the
 // sections, reads them back one file at a time, and re-exports the write side
 // (`fa-store.ts`) and the stored shapes (`fa-values.ts`) so a caller has one door.
@@ -29,7 +29,7 @@
 // foreign root, a broken line or a lock somebody else holds leaves the caller on
 // its cold path. A failed write is a warning line, never a failed run.
 
-import { planSection, type FileStamp, type Json } from "@md-code/utils/node/index-cache";
+import { planSection, type FileStamp, type Json } from "./file-index/index-cache";
 import {
 	endChunk,
 	handleOf,
