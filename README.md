@@ -71,13 +71,15 @@ export default [
 That is the whole wiring: `fa` **is** the plugin (`{ meta, rules, configs }`).
 `fa.configs.recommended` is the same block with the defaults only (the
 `architecture.yaml` above the linted project, no scope, no report);
-`fa.configs.with({ ignores, indexPath, overview, config, chunk })` fills in what a
-repository has to say — the globs it does not put under the contract, the shared
-file index, the overview page, the architecture file, and how much of the repository
-one index run reads at a time (`chunk`, default `50` files; see
-[Index and memory](#index-and-memory)). `ignores` reaches ESLint
-twice from that one list: the rule's `ignores` option and a flat `{ ignores }`
-block in front of it. The package knows no repository: the scope is a parameter.
+`fa.configs.with({ ignores, indexPath, exportPath, config, chunk, memoryBudget })` fills
+in what a repository has to say — the globs it does not put under the contract, the
+shared file index, the HTML overview (`exportPath`; `overview` is its old spelling and
+`exportPath` wins when both are given), the architecture file, and how much of the
+repository one index run reads at a time (`chunk`, default `50` files) and heap it may
+spend (`memoryBudget`, default `512` MB; see [Index and memory](#index-and-memory)).
+`ignores` reaches ESLint twice from that one list: the rule's `ignores` option and a
+flat `{ ignores }` block in front of it. The package knows no repository: the scope is
+a parameter.
 
 ## Quick start
 
@@ -1332,11 +1334,15 @@ underlines, on the line the violation starts at.
 | `indexPath` | `string \| false \| null` | `null` | The shared file index; `false` turns the index gate off, `null` derives it (`<exportPath>/index/file-index.jsonl`, or the tool's default file) |
 | `warmIndex` | `boolean` | `true` | `false` never starts a background `pnpm index:warm` |
 
-The option is an object, as it is for the sibling rules. There is no `root` option: the rule anchors
-the repo on the file being linted (`findRepoRoot(dirname(filePath))`, then the working
-directory), which is the only value that is right both in an editor that starts the
-ESLint server in a package directory and in a root-level CLI run. The schema rejects
-unknown option keys.
+The option is an object, as it is for the sibling rules, and the table is the schema:
+an unknown key is a configuration error (`additionalProperties: false`). There is no
+`root` option: the repo root is the directory ESLint runs in (its `cwd`), the same
+anchor the sibling rules read. Nothing is searched for — the architecture file is a
+parameter (`config`) and may live in another repository; holding it never moves the
+analysis.
+
+The rule sets no severity of its own: a finding is reported as `error` or `warn`
+exactly as the ESLint config gives the rule (`configs.with` writes `error`).
 
 **What is linted.** The tool's universal defaults — the `IGNORE_DIRS` list from
 `ignore.ts` (published as `@md-code/follow-architecture/ignore.js`): installed
@@ -1462,8 +1468,9 @@ Editing `architecture.yaml` is not watched by the editor: restart the ESLint ser
 Before the rule reads or parses anything it asks the index whether this workspace can
 answer right now: the file's record (`fa`), the pieces of other files a code entity
 names (`fa-peers`) and the verdicts of files the run did not revisit (`fa-out`) must
-all be present, current, and recorded by this build of the tool. When they are not — a
-fresh clone, a fresh pull, an edited `architecture.yaml` — the rule reports one
+all be present, current, and recorded by this build of the tool. When they
+> (`.turbo/md-code/file-index.jsonl`); run `pnpm index:warm` — this file is not
+>architecture.yaml` — the rule reports one
 sentence on the first line,
 
 > the architecture index is not built or is out of date for this workspace; run
@@ -1522,8 +1529,8 @@ the CLI and by `pnpm index:warm` only, and is a cache — never an input you are
 expected to edit.
 
 ## Limitations and known debt
-
-- **No auto-fix, no warning severity.** Every finding is an ESLint `error` and every
+.** Every repair is prose; moves are described, never applied. How loud
+  a finding is, is the ESLint config's choice for the rule — `error` or `warn` is an ESLint `error` and every
   repair is prose; moves are described, never applied.
 - **The rule writes one file.** `exportPath` HTML only, rewritten when the set of
   findings changes (debounced during the run, once at exit). It never writes Markdown
@@ -1600,7 +1607,7 @@ against `package.json`.
 
 ## Version
 
-`0.3.2` — package `follow-architecture`, Apache-2.0, Node `>=18`, ESLint peer `>=8.40.0`. Source: https://github.com/DrBoria/follow-architecture.
+`0.3.6` — package `follow-architecture`, Apache-2.0, Node `>=18`, ESLint peer `>=8.40.0`. Source: https://github.com/DrBoria/follow-architecture.
 
 ## License
 

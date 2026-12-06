@@ -1,6 +1,6 @@
 {
   "name": "@md-code/follow-architecture",
-  "version": "0.3.5",
+  "version": "0.3.7",
   "private": false,
   "description": "ESLint rule + CLI that enforces a declarative architecture: where files may live, what they may be named, and what they may contain.",
   "license": "Apache-2.0",
@@ -57,7 +57,7 @@
     "ts-morph": "^24.0.0"
   },
   "peerDependencies": {
-    "eslint": ">=8.40.0"
+    "eslint": ">=9.30.0"
   },
   "scripts": {
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,css,json}\" --ignore-path ../../.prettierignore",
