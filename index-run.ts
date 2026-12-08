@@ -32,6 +32,7 @@
 // the answer its own facts gave, and the zone is the boundary of what a change
 // invalidates.
 
+import * as path from "node:path";
 import {
 	finish,
 	openFactsIndex,
@@ -39,12 +40,14 @@ import {
 	readLight,
 	scanChunks,
 	settle,
+	type Cut,
 	type Index,
 	type Light,
 	type ScanScope,
 } from "./fa-index";
 import { adoptEntityIndex, projectsOpened } from "./scan-run";
 import { chunkProjectsOpened, DEFAULT_CHUNK, openSyntaxProject } from "./config/project";
+import { ensureGraph, planCuts } from "@md-code/utils/import-graph";
 import { readZone, type ZoneArgs } from "./index-read";
 import { memoryWatch, type MemoryWatch } from "./memory-watch";
 import { replayNotices } from "./report/notices";
@@ -157,6 +160,23 @@ const scanAll = (args: ScanArgs, watch: MemoryWatch): { findings: Finding[]; wri
 	let written = 0;
 	// One chunk of the scan is one project, at the same size the extraction read:
 	// `--chunk` is the run's memory knob, and both passes obey it.
+	// The cuts along the islands of the shared import graph, as lengths of the
+	// scan's own list: the list is walked in its own order, so the cut changes
+	// only which files share a project, never the order they are scanned in.
+	const graph = ensureGraph({
+		file: path.join(path.resolve(args.run.arch.repoRoot ?? ".", "node_modules"), ".cache", "md-code", "shared", "imports.sqlite"),
+		root: path.resolve(args.run.arch.repoRoot ?? "."),
+		files: args.absFiles,
+	});
+	const cuts: number[] = planCuts(graph, args.absFiles, args.run.chunk ?? DEFAULT_CHUNK, path.resolve(args.run.arch.repoRoot ?? ".")).map((batch) => batch.length);
+	graph.close();
+	// The cut lengths as [from, to) ranges of the scan's own list.
+	const ranges: Cut[] = [];
+	let at = 0;
+	for (const length of cuts) {
+		ranges.push([at, at + length]);
+		at += length;
+	}
 	scanChunks(
 		args.index,
 		args.absFiles,
@@ -169,6 +189,7 @@ const scanAll = (args: ScanArgs, watch: MemoryWatch): { findings: Finding[]; wri
 			watch.at("scan", args.absFiles[to - 1] ?? null, { written });
 		},
 		args.run.chunk ?? DEFAULT_CHUNK,
+		ranges,
 	);
 
 	return { findings, written };

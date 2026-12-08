@@ -17,7 +17,7 @@
 import { matches, innerFilterOf, isObj } from "@md-code/follow-architecture/entities/queries";
 import { materialiseResolution } from "@md-code/follow-architecture/css/index";
 import { fileVars } from "./name";
-import { resolveLocation, entryKey, checkWhere } from "@md-code/follow-architecture/entities/location";
+import { resolveLocation, entryKey, checkWhere, parentOf } from "@md-code/follow-architecture/entities/location";
 import { fieldOf, isList, isRecordValue, type FieldValue } from "@md-code/follow-architecture/utils/field";
 import { seenOnce, type SeenStore } from "@md-code/follow-architecture/utils/seen";
 import { speakOnce } from "@md-code/follow-architecture/utils/speak";
@@ -36,20 +36,67 @@ import type { FileContext } from "@md-code/follow-architecture/entities/context"
 import type { Finding, FindingFrom } from "@md-code/follow-architecture/entities/findings";
 import type { Candidate } from "@md-code/follow-architecture/entities/facts";
 
-// When a rule sets `dedupeBy`, file-level findings are reported once per
-// distinct PLACE across the whole run (the dedupe map is shared across files).
-// The place is whatever the `where` entry designates — `{ node: feature }` is
-// that feature's folder, a glob its matched folder — so this is the same
-// vocabulary as the entities, not a second one. Falling back to the file's own
-// directory keeps a plain per-folder rule per-folder even outside any node.
-// The ask-and-remember step is the shared `seenOnce` core.
-const dedupePlaceOf = (inv: Rule, ctx: FileContext): string =>
-	inv.dedupeBy.map((entry) => entryKey(entry, ctx.rel, ctx.arch, ctx.facts)).find(Boolean) ?? String(ctx.dir ?? "");
+
+// The place is the file's OWN folder when the entry names the node the file sits
+// under: a `{ node: packages }` key is the node's own path, an ancestor of EVERY
+// file below it, so every file resolved to the same place and the first folder
+// the run reached spoke for all the others. The file's own folder (`ctx.dir`) is
+// the place the file answers for; an entry that already names a place at or below
+// the file's folder keeps its place. No arch in scope keeps the plain fallback —
+// the file's own folder — exactly as before.
+const dedupePlaceOf = (inv: Rule, ctx: FileContext): string => {
+	const own = String(ctx.dir ?? "");
+	const place = inv.dedupeBy.map((entry) => entryKey(entry, ctx.rel, ctx.arch, ctx.facts)).find(Boolean) ?? "";
+
+	// The clamp relies on `entryKey` for a node entry: its key is the node's own
+	// path, an ancestor of EVERY file below it (a `packages` node key from a file
+	// in `packages/types/src`), so every such file would resolve to the same
+	// place and the first folder that spoke would speak for all the others. An
+	// ancestor is not the file's place — the file's OWN folder is. An entry that
+	// names a place at or below the file's folder keeps its place.
+	return place === "" || place === own || own.startsWith(`${place}/`) ? own : place;
+};
+
+// The FIRST file of each folder, in the run's file order: a run answers every
+// file against ONE sorted list (`ctx.repoFiles`), in every mode — the no-index
+// walk, the cold scan and the warm replay all scan the same sorted list — so the
+// first file of a folder is the same file in all of them, and it is the file a
+// per-folder finding is read from. Derived once per list and memoised per list
+// (as `utils/imports` does for its folder sets), so the answer is one pass per
+// run, not one per file.
+const firstsCache = new WeakMap<readonly string[], Set<string>>();
+const firstsOfFolders = (repoFiles: readonly string[] | undefined): ReadonlySet<string> => {
+	const list = repoFiles ?? [];
+	let firsts = firstsCache.get(list);
+	if (!firsts) {
+		firsts = new Set<string>();
+		const spoken = new Set<string>();
+		for (const rel of list) {
+			const dir = parentOf(rel);
+			if (spoken.has(dir)) continue;
+			spoken.add(dir);
+			firsts.add(rel);
+		}
+
+		firstsCache.set(list, firsts);
+	}
+
+	return firsts;
+};
 
 const deduped = (inv: Rule, ctx: FileContext, dedupe: SeenStore | undefined): boolean => {
 	if (!inv.dedupeBy?.length || !dedupe) return false;
 
-	return seenOnce(dedupe, inv.id, dedupePlaceOf(inv, ctx));
+	// A finding deduplicated by place is read from the FIRST file of its folder
+	// in the run's list and from no other file of that folder: the answer must not
+	// rest on whether the store is shared across the files (a no-index run clears
+	// it before every file — the store alone leaves every file of a folder with
+	// the line), only on the list every mode scans. The store still keeps the
+	// place spoken for once, for the replays and re-reads around the list.
+	const place = dedupePlaceOf(inv, ctx);
+	if (!firstsOfFolders(ctx.repoFiles).has(ctx.rel)) return true;
+
+	return seenOnce(dedupe, inv.id, place);
 };
 
 // The `fix.location` a report states, read as the place vocabulary: a glob, a

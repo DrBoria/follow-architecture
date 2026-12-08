@@ -68,4 +68,20 @@ const collectFiles = (repoRoot: string, { exts, ignoreDirs, ignoreGlobs = [], ro
 	return [...new Set(out)].sort();
 };
 
-export { collectFiles };
+/**
+ * A GIVEN file list narrowed to the scan scope — the same three tests the walk
+ * applies: no path segment named in `ignoreDirs`, an extension of `exts`, and
+ * not matched by an `ignoreGlobs` pattern. ESLint's own answer about a folder
+ * arrives here so the rule scans exactly the files the config lets it lint.
+ * Sorted, like the walk's answer.
+ */
+const narrowFiles = (repoRoot: string, files: readonly string[], { exts, ignoreDirs, ignoreGlobs = [] }: Omit<ScanOptions, "roots">): string[] => {
+	const extSet = new Set(exts);
+	const dirSet = new Set(ignoreDirs);
+	const ignored = (rel: string): boolean => ignoreGlobs.some((g) => minimatch(rel, g, { dot: true }));
+	const inIgnoredDir = (rel: string): boolean => rel.split(/[\\/]/).slice(0, -1).some((segment) => dirSet.has(segment));
+
+	return [...new Set(files)].filter((abs) => extSet.has(path.extname(abs)) && !inIgnoredDir(toRel(repoRoot, abs)) && !ignored(toRel(repoRoot, abs))).sort();
+};
+
+export { collectFiles, narrowFiles };

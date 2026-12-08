@@ -42,6 +42,7 @@
   },
   "dependencies": {
     "@md-code/utils": "workspace:^",
+    "@md-code/eslint-plugin": "workspace:^",
     "@typescript-eslint/parser": "^8.71.0",
     "css-tree": "^3.2.1",
     "highlight.js": "^11.12.0",

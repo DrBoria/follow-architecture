@@ -139,6 +139,9 @@ const readPeers = (index: Index, files: readonly string[]): Map<string, Candidat
 	return out;
 };
 
+/** A range of the scan's file list: from `from` (included) to `to` (excluded). */
+type Cut = readonly [number, number];
+
 // Walk the scan in chunks: `visit` sees one chunk's range, may read the records it
 // needs, and the chunk's light values are written and its handle dropped after it.
 const scanChunks = (
@@ -146,12 +149,31 @@ const scanChunks = (
 	files: readonly string[],
 	visit: (from: number, to: number) => void,
 	size: number = CHUNK,
+	// Ready-made ranges of `files`, in its own order; without them the list is cut
+	// into ranges of `size` files in a row. Either way every file is visited once,
+	// in the order of the list.
+	cuts?: readonly Cut[],
 ): void => {
-	for (let from = 0; from < files.length; from += size) {
+	const ranges: Cut[] = [];
+	if (cuts && cuts.length > 0) {
+		// Each cut is a [from, to) range of the list, in the list's own order; a range
+		// that reaches past the end is clipped, and files no range covers are visited last.
+		let reached = 0;
+		for (const [from, to] of cuts) {
+			const start = Math.max(reached, Math.min(from, files.length));
+			const end = Math.max(start, Math.min(to, files.length));
+			if (end > start) ranges.push([start, end]);
+			reached = Math.max(reached, end);
+		}
+		if (reached < files.length) ranges.push([reached, files.length]);
+	} else {
+		for (let from = 0; from < files.length; from += size) ranges.push([from, Math.min(from + size, files.length)]);
+	}
+	for (const [from, to] of ranges) {
 		// A refused index has no handle to open; the caller's records came from the
 		// extraction instead, and the values it queues are dropped by `keepVerdict`.
 		handleOf(index);
-		visit(from, Math.min(from + size, files.length));
+		visit(from, to);
 		flushChunk(index);
 		endChunk(index);
 	}
@@ -166,7 +188,7 @@ const pieceFiles = (light: ReadonlyMap<string, Light>, named: ReadonlySet<string
 		? [...light.keys()]
 		: [...light.entries()].filter(([, entry]) => entry.summary.entities.some((slug) => named.has(slug))).map(([abs]) => abs);
 
-export { readLight, lightAt, recordAt, readPeers, pieceFiles, usageAt, scanChunks };
+export { readLight, lightAt, recordAt, readPeers, pieceFiles, usageAt, scanChunks, type Cut };
 export {
 	openFactsIndex,
 	handleOf,

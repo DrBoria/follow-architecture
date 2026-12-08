@@ -8,17 +8,18 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { minimatch } from "minimatch";
-import { checkIndexed } from "../index-run";
+import { checkIndexed, runIndexed } from "../index-run";
 import { needsUsage } from "../pipeline-facts";
 import { primeUsageIndex } from "../usage-index";
 import { DEFAULT_IGNORE_DIRS } from "../utils/pattern";
-import { findRepoRoot, getRuleState, indexVerdict, indexPathFor, type RuleState } from "./state";
+import { findRepoRoot, getRuleState, indexVerdict, indexPathFor, scanScopeOf, type RuleState } from "./state";
 import { requestWarm } from "../file-index/index-warm";
 import { openRun } from "../scan-run";
 import { reportFor, recordFindings } from "./report";
 import { DEFAULTS, SCHEMA, withDefaults, type RuleOptions } from "./defaults";
 import { fieldOf } from "../utils/field";
 import { canonicalRoot } from "@md-code/utils/fs";
+import { lintedFilesSync } from "@md-code/eslint-plugin/scope";
 import { installFailureHandler } from "@md-code/utils/errors";
 import type { Finding } from "../entities/findings";
 import type { Arch } from "../entities/architecture";
@@ -61,10 +62,22 @@ const skipped = (rel: string, opts: RuleOptions): boolean => {
 	return Boolean(opts.include?.length) && !opts.include.some((g) => minimatch(rel, g));
 };
 
+// THE SCOPE IS ESLINT'S ANSWER: the files the config lets this rule lint — its
+// `files` and its `ignores` — handed to the state, which narrows them by the
+// rule's own scope. A folder ESLint has no flat config for (an eslintrc project,
+// a `Linter` driven by a tool) answers with no list: there the tree is walked, as
+// it always was. A broken ARCHITECTURE config stays a thrown config error.
+const listedByEslint = (repoRoot: string): readonly string[] | undefined => {
+	try {
+		return lintedFilesSync({ cwd: repoRoot });
+	} catch {
+		return undefined;
+	}
+};
 // The state of the repo, or a THROWN config error: a broken config is not a
 // verdict about the code, so nothing here swallows it — the process-level failure
 // handler (installed when the plugin loads) is the only place a failure is printed.
-const stateOrReport = (repoRoot: string, opts: RuleOptions): RuleState => getRuleState(repoRoot, opts);
+const stateOrReport = (repoRoot: string, opts: RuleOptions): RuleState => getRuleState(repoRoot, opts, listedByEslint(repoRoot));
 
 // The one message a cold workspace gets, on the file in front of the reader: line 1, no
 // range, so it can never be read as a finding about a declaration. The words are the
@@ -133,6 +146,36 @@ const startUsage = (arch: Arch, repoRoot: string, repoFiles: string[]): void => 
 	if (needsUsage(arch)) primeUsageIndex(repoRoot, repoFiles);
 };
 
+// THE INDEX IS BUILT IN THIS RUN, ONCE: the first file that finds the index cold
+// builds it here and now — the same `runIndexed` the CLI runs — and every file,
+// this one included, is then checked against it. The sibling rules work this way.
+const builtHere = new Set<string>();
+const warmNow = (repoRoot: string, opts: RuleOptions): boolean => {
+	const option = indexPathFor(repoRoot, opts);
+	if (option === false) return false;
+	const key = `${repoRoot}\u0000${option}`;
+	if (builtHere.has(key)) return false;
+	builtHere.add(key);
+	try {
+		const state = getRuleState(repoRoot, opts, listedByEslint(repoRoot));
+		runIndexed({
+			arch: state.arch,
+			repoFiles: state.repoFiles,
+			absFiles: state.scanned,
+			scope: scanScopeOf(opts),
+			option,
+			dedupe: state.dedupe,
+			chunk: state.chunk,
+			memoryBudget: state.memoryBudget,
+		});
+	} catch {
+		// A build that failed leaves the index cold: the file is reported as unchecked, as before.
+		return false;
+	}
+
+	return true;
+};
+
 // What the rule answers before it builds any state, or `null` when the check goes on.
 // THE COLD CHECK lives here because it must come before anything walks or parses: an
 // index that cannot answer must never be built inside the editor's ESLint server (see
@@ -148,7 +191,7 @@ const earlyAnswer = (
 	if (skipped(rel, opts)) return {};
 	// `config-error` falls through on purpose: `stateOrReport` throws it, and the
 	// process-level failure handler is the only place it is printed.
-	if (indexVerdict(repoRoot, opts, rel).state === "cold") return coldAnswer(repoRoot, opts, context);
+	if (indexVerdict(repoRoot, opts, rel).state === "cold" && !warmNow(repoRoot, opts)) return coldAnswer(repoRoot, opts, context);
 
 	return null;
 };

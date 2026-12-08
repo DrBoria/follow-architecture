@@ -352,7 +352,12 @@ const nameOfNode = (node: LooseNode): string | null => {
 		return nameNode ? String(nameNode.getText()) : null;
 	}
 
-	return typeof node.getName === "function" ? (node.getName() ?? null) : null;
+	if (typeof node.getName !== "function") return null;
+	const name = (node.getName() as unknown) as string | { getText(): string } | null | undefined;
+	// Some node kinds (`Identifier`, `QualifiedName`) return a NODE here, not a string: a live node cannot be stored.
+	if (name === null || name === undefined) return null;
+
+	return typeof name === "string" ? name : String(name.getText());
 };
 
 // Raw facts for ONE node, as the `kind` fact describes it. Every facet of

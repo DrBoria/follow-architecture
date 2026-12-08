@@ -46,6 +46,7 @@ pnpm add -D @md-code/follow-architecture
 | Package | Where it comes from | Why |
 | --- | --- | --- |
 | `@md-code/utils` | `dependencies` | shared repo-root, walk and index helpers (installed for you) |
+| `@md-code/eslint-plugin` | `dependencies` | the shared ESLint shell of every md-code rule: the file scope the ESLint config decides (`files`, `ignores`), read through one door (installed for you) |
 | `ts-morph`, `@typescript-eslint/parser` | `dependencies` | every file is read with the TypeScript compiler API |
 | `js-yaml`, `minimatch`, `remeda` | `dependencies` | the architecture file, the globs, the pipeline |
 | `postcss`, `postcss-scss`, `postcss-selector-parser`, `postcss-value-parser`, `stylis`, `css-tree`, `tailwindcss` | `dependencies` | the CSS and class-list facts (a styles contract can be part of the architecture) |

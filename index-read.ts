@@ -25,6 +25,8 @@ import type { MemoryWatch } from "./memory-watch";
 import { summaryOf } from "./fa-values";
 import { slimmable, type FileRecord } from "./facts-record";
 import { DEFAULT_CHUNK, openChunkProject } from "./config/project";
+import { ensureGraph, planCuts } from "@md-code/utils/import-graph";
+import * as nodePath from "node:path";
 import { addPieces, addSummary, readOne } from "./index-file";
 import type { RunArgs } from "./index-run";
 import type { ProjectEntityIndex } from "./code-entities/project";
@@ -110,11 +112,21 @@ const readZone = (args: ZoneArgs, zone: ReadonlySet<string>): number => {
 		delete run.arch.depthCache;
 	};
 	const size = run.chunk ?? DEFAULT_CHUNK;
+	// The chunks are cut along the islands of the shared import graph: a file and
+	// the file it imports directly are read on one project when the scan order keeps
+	// them together. The list keeps its own order — every file once, in the order
+	// the scan has always used.
+	const graph = ensureGraph({
+		file: nodePath.join(nodePath.resolve(root, "node_modules"), ".cache", "md-code", "shared", "imports.sqlite"),
+		root: nodePath.resolve(root),
+		files: outside,
+	});
+	const chunks = planCuts(graph, outside, size, nodePath.resolve(root));
+	graph.close();
 	// A read that fits in one chunk says nothing: a line "3 / 3 files read" on every
 	// small run would be noise, and there is nothing to wait for.
 	const announced = outside.length > size;
-	for (let from = 0; from < outside.length; from += size) {
-		const chunk = outside.slice(from, from + size);
+	for (const chunk of chunks) {
 		readChunk(chunk);
 		// On disk before the next chunk is read: this is what a crash keeps.
 		settle(index);

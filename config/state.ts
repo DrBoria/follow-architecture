@@ -13,7 +13,7 @@ import { DEFAULT_EXTS, DEFAULT_IGNORE_DIRS, DEFAULT_IGNORE_PATHS, DEFAULT_SIMILA
 import { DEFAULT_BARREL_DEPTH } from "../entities/ast/export-chain";
 import { limitNotPositiveInteger } from "../report/configErrors";
 import { toRel } from "../utils/imports";
-import { collectFiles } from "../utils/files";
+import { collectFiles, narrowFiles } from "../utils/files";
 import { registryFromIndex } from "../index-file";
 import { openRun, useRegistrySource } from "../scan-run";
 import { DEFAULT_CHUNK } from "./project";
@@ -176,7 +176,7 @@ const memoryBudgetOf = (opts: RuleOptions): number => {
 // Build the state for one repo root: the architecture, the scan scope and the
 // file list. The project over those files is opened on demand, by whichever
 // question needs syntax.
-const buildState = (repoRoot: string, opts: RuleOptions): RuleState => {
+const buildState = (repoRoot: string, opts: RuleOptions, listed?: readonly string[]): RuleState => {
 	const arch = archOf(repoRoot, opts);
 	// The CLI sets this in main; the rule path must set it too — the pipeline
 	// resolves imports and file facts against arch.repoRoot.
@@ -200,7 +200,10 @@ const buildState = (repoRoot: string, opts: RuleOptions): RuleState => {
 	const memoryBudget = memoryBudgetOf(opts);
 	// ONE walk feeds the project, the file list and the facts: `references` asks
 	// who uses a name ACROSS files, so the project has to hold the repo.
-	const scanned = collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs });
+	// THE FILES ESLINT LINTS, when the rule hands them over: the config's `files`
+	// and `ignores` then decide what is scanned, narrowed by the rule's own
+	// scope. Without a handed list (the CLI, a direct call) the tree is walked.
+	const scanned = listed === undefined ? collectFiles(repoRoot, { exts, ignoreDirs, ignoreGlobs }) : narrowFiles(repoRoot, listed, { exts, ignoreDirs, ignoreGlobs });
 	// The run is opened WITHOUT a project: the pipeline asks `scan-run` for the
 	// repo's project when a question needs it, and that one copy serves the whole
 	// lint session.
@@ -231,8 +234,14 @@ const buildState = (repoRoot: string, opts: RuleOptions): RuleState => {
 	return state;
 };
 
-const getRuleState = (repoRoot: string, opts: RuleOptions): RuleState =>
-	stateCache.get(stateKey(repoRoot, opts)) ?? buildState(repoRoot, opts);
+/**
+ * The state of the repo, built once per root and index setting. `listed` is the
+ * answer of the ESLint config (`files` / `ignores`) as absolute paths; a caller
+ * that has it hands it over and the rule scans exactly those files; a caller
+ * that has none gets the disk walk.
+ */
+const getRuleState = (repoRoot: string, opts: RuleOptions, listed?: readonly string[]): RuleState =>
+	stateCache.get(stateKey(repoRoot, opts)) ?? buildState(repoRoot, opts, listed);
 
 // THE SECTIONS A CHECK READS, AND THE VERSIONS IT READS THEM AS. A check reads the
 // file's record (`fa`), the pieces of OTHER files a code entity names (`fa-peers`) and
@@ -337,5 +346,5 @@ const indexVerdict = (repoRoot: string, opts: RuleOptions, rel: string): IndexVe
 	return ready ? { state: "ready" } : { state: "cold" };
 };
 
-export { findRepoRoot, getRuleState, indexVerdict, indexPathFor, chunkOf, memoryBudgetOf };
+export { findRepoRoot, getRuleState, indexVerdict, indexPathFor, chunkOf, memoryBudgetOf, scanScopeOf };
 export type { RuleState };

@@ -15,7 +15,8 @@ const haystacksOf = (findings: readonly EnrichedFinding[]): string[] =>
 
 // Does a finding pass the category and rule filters?
 const passesFilter = (f: EnrichedFinding, ruleFilter: string | null, category: string): boolean => {
-	if (ruleFilter && f.rule !== ruleFilter) return false;
+	// The URL names a rule by its id: a finding's `rule` is its KIND (`rule`, `entities`…), its `ruleId` is the rule.
+	if (ruleFilter && f.ruleId !== ruleFilter) return false;
 	return category === "all" || f.category === category;
 };
 
