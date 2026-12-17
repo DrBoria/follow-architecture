@@ -1,412 +1,54 @@
 "use strict";
 
-// The rule runtime. Gates (ignore, where, when) run first; then the
-// check blocks are evaluated as plain filters against the file's raw facts
-// (collected by ast/, attached to the ctx by the pipeline). No named rule
-// kinds, no domain logic — every check is a filter from the YAML.
+// THE RULE DECLARATION — how this product plugs into the shared controller.
 //
-//   infer: [ <filter>, ... ]   — a finding when a filter MATCHES the facts.
-//                                "This must be true" is the same filter under
-//                                `not:` — one check, one direction.
+// The controller (`@md-code/eslint-plugin/rule`) owns the run: ESLint's file
+// list, the scope, the index, the normalizer call, and the save. This file
+// owns WHAT the run is — the product's identity, its option surface, the
+// hooks (`files` / `normalizer`) no batch has cut into the plugin yet — and
+// hands them to `createSharedRule`. The evaluation engine lives in
+// `rules/runtime.ts`, the workflow in `rules/workflow.ts`.
 //
-// A filter is asked of the FILE first; only when the file does not answer is it
-// asked of each candidate in facts.candidates, and the matching candidate
-// supplies the line and name for the finding. Nothing declares which fact lives
-// where: the facts answer for themselves.
+// The workflow is the one order THE LAW states: normalize → filter (ALL
+// rejection happens here) → match → decision-maker → report.
 
-import { matches, innerFilterOf, isObj } from "@md-code/follow-architecture/entities/queries";
-import { materialiseResolution } from "@md-code/follow-architecture/css/index";
-import { fileVars } from "./name";
-import { resolveLocation, entryKey, checkWhere, parentOf } from "@md-code/follow-architecture/entities/location";
-import { fieldOf, isList, isRecordValue, type FieldValue } from "@md-code/follow-architecture/utils/field";
-import { seenOnce, type SeenStore } from "@md-code/follow-architecture/utils/seen";
-import { speakOnce } from "@md-code/follow-architecture/utils/speak";
-import { typedField } from "@md-code/follow-architecture/utils/typed-field";
-import { filterOf, enrichedVars, listHit, collectScalars, describePiece, type ReportVars } from "./vars";
-import { listFactVars } from "./list-vars";
-import type {
-	Rule,
-	QueryFilter,
-	QueryScope,
-	ReportObject,
-	ReportValue,
-	WhereEntry,
-} from "@md-code/follow-architecture/entities/architecture";
-import type { FileContext } from "@md-code/follow-architecture/entities/context";
-import type { Finding, FindingFrom } from "@md-code/follow-architecture/entities/findings";
-import type { Candidate } from "@md-code/follow-architecture/entities/facts";
+import { createSharedRule, type Uncut } from "@md-code/eslint-plugin/rule";
+import type { ProductRulePlugin } from "@md-code/eslint-plugin/rule/types";
+import { configSchema } from "@md-code/eslint-plugin/config";
+import type { RuleReport } from "@md-code/eslint-plugin/report/cli";
 
+import { DEFAULTS, OPTIONS } from "@md-code/follow-architecture/config/defaults";
+import { NORMALIZER_ID, NORMALIZER_VERSION, PLUGIN, RULE_ID, TOOL } from "@md-code/follow-architecture/constants";
+import { normalize } from "@md-code/follow-architecture/normalize/record";
+import { workflow } from "./workflow";
 
-// The place is the file's OWN folder when the entry names the node the file sits
-// under: a `{ node: packages }` key is the node's own path, an ancestor of EVERY
-// file below it, so every file resolved to the same place and the first folder
-// the run reached spoke for all the others. The file's own folder (`ctx.dir`) is
-// the place the file answers for; an entry that already names a place at or below
-// the file's folder keeps its place. No arch in scope keeps the plain fallback —
-// the file's own folder — exactly as before.
-const dedupePlaceOf = (inv: Rule, ctx: FileContext): string => {
-	const own = String(ctx.dir ?? "");
-	const place = inv.dedupeBy.map((entry) => entryKey(entry, ctx.rel, ctx.arch, ctx.facts)).find(Boolean) ?? "";
-
-	// The clamp relies on `entryKey` for a node entry: its key is the node's own
-	// path, an ancestor of EVERY file below it (a `packages` node key from a file
-	// in `packages/types/src`), so every such file would resolve to the same
-	// place and the first folder that spoke would speak for all the others. An
-	// ancestor is not the file's place — the file's OWN folder is. An entry that
-	// names a place at or below the file's folder keeps its place.
-	return place === "" || place === own || own.startsWith(`${place}/`) ? own : place;
+/** What the product declares to the shared rule: the schema ESLint validates and the pure §5.4 normalizer. */
+const descriptor: ProductRulePlugin = {
+	config: { schema: configSchema(DEFAULTS, OPTIONS) },
+	normalizers: [{ id: NORMALIZER_ID, version: NORMALIZER_VERSION, normalize }],
 };
 
-// The FIRST file of each folder, in the run's file order: a run answers every
-// file against ONE sorted list (`ctx.repoFiles`), in every mode — the no-index
-// walk, the cold scan and the warm replay all scan the same sorted list — so the
-// first file of a folder is the same file in all of them, and it is the file a
-// per-folder finding is read from. Derived once per list and memoised per list
-// (as `utils/imports` does for its folder sets), so the answer is one pass per
-// run, not one per file.
-const firstsCache = new WeakMap<readonly string[], Set<string>>();
-const firstsOfFolders = (repoFiles: readonly string[] | undefined): ReadonlySet<string> => {
-	const list = repoFiles ?? [];
-	let firsts = firstsCache.get(list);
-	if (!firsts) {
-		firsts = new Set<string>();
-		const spoken = new Set<string>();
-		for (const rel of list) {
-			const dir = parentOf(rel);
-			if (spoken.has(dir)) continue;
-			spoken.add(dir);
-			firsts.add(rel);
-		}
-
-		firstsCache.set(list, firsts);
-	}
-
-	return firsts;
+/** What ESLint reads from the rule: its id, its sentence, its message texts. */
+const META = {
+	id: RULE_ID,
+	description: "Follow-architecture: code that does not follow the architecture declared in architecture.yaml.",
+	messages: { violation: "{{reason}}" },
 };
 
-const deduped = (inv: Rule, ctx: FileContext, dedupe: SeenStore | undefined): boolean => {
-	if (!inv.dedupeBy?.length || !dedupe) return false;
+/** The hooks of the product no batch has cut into the plugin yet. */
+const uncut: Uncut<typeof DEFAULTS, RuleReport> = {
+	defaults: DEFAULTS,
 
-	// A finding deduplicated by place is read from the FIRST file of its folder
-	// in the run's list and from no other file of that folder: the answer must not
-	// rest on whether the store is shared across the files (a no-index run clears
-	// it before every file — the store alone leaves every file of a folder with
-	// the line), only on the list every mode scans. The store still keeps the
-	// place spoken for once, for the replays and re-reads around the list.
-	const place = dedupePlaceOf(inv, ctx);
-	if (!firstsOfFolders(ctx.repoFiles).has(ctx.rel)) return true;
-
-	return seenOnce(dedupe, inv.id, place);
+	workflow,
 };
 
-// The `fix.location` a report states, read as the place vocabulary: a glob, a
-// `{ entity }` / `{ node }` entry, or a list of alternatives. Anything else is
-// not a place the tree can resolve.
-const locationEntryOf = (v: FieldValue): WhereEntry | string | null => {
-	if (typeof v === "string") return v;
-	if (!isRecordValue(v)) return null;
-	if (typeof v.entity === "string") return { type: "entity", entity: v.entity, same: v.same === true };
-	if (typeof v.node === "string") return { type: "node", node: v.node };
+/** The one rule of this product. */
+const rule = createSharedRule(descriptor, META, uncut);
 
-	return null;
-};
+/** The rule map: the shape an ESLint plugin exports. */
+const rules = { [TOOL]: rule };
 
-const fixLocationOf = (fix: FieldValue): WhereEntry | string | (WhereEntry | string)[] | null => {
-	if (!isRecordValue(fix)) return null;
-	const location = fix.location;
-	if (isList(location)) return location.map(locationEntryOf).filter((e): e is WhereEntry | string => e != null);
+/** The ESLint plugin object: what a config spreads into `plugins`. */
+const plugin = { rules };
 
-	return locationEntryOf(location);
-};
-
-// A rule's destination, resolved BY THE TREE — one implementation, in
-// `entities/location.js`, shared with the `location:` filter. `fix.location`
-// (`{ entity }` / `{ node }` / a glob, or a list of alternatives) becomes the place
-// and the box for THIS file, so the sentence and the picture get one place.
-// The report's fields are read through `fieldOf` — the ONE plain-data reader —
-// because the typed model also carries compiled regexes some readers expect,
-// which are not data.
-const resolvePlace = (report: ReportValue, ctx: FileContext): ReportValue => {
-	if (!isObj(report) || !ctx.arch) return report;
-	const location = fixLocationOf(fieldOf(report, "fix"));
-	if (location == null) return report;
-	const hit = resolveLocation(ctx.arch, location, ctx.rel);
-	if (!hit?.node) return report;
-	const stated: ReportObject = { to: [hit.node], place: hit.path };
-
-	return Object.assign({}, report, stated);
-};
-
-// Which list values are the problem? For each top-level field whose filter is a
-// bare `every: <sub>` (e.g. `entities: { every: { in: [...] } }`), return the
-// items of that fact's list that do not match `<sub>` — so the report can name
-// `{violations}` instead of making the reader open the file. Works through a
-// leading `not:` too, so a "must" rule names its offenders as well. Fully
-// generic: any fact field.
-const violationsOf = (facts: FieldValue, inner: QueryFilter, scope: QueryScope): FieldValue[] => {
-	const out: FieldValue[] = [];
-	const filter = isObj(inner) && isObj(inner.not) ? inner.not : inner;
-	if (!isObj(filter)) return out;
-	for (const [field, sub] of Object.entries(filter)) {
-		// The items this entry refutes are the ones the engine says do NOT match
-		// its demand — asked as a query (`not:`), not recomputed by hand.
-		const demand = innerFilterOf(sub);
-		const list = fieldOf(facts, field);
-		if (demand == null || !isList(list)) continue;
-		for (const item of list) if (matches(item, { not: demand }, scope)) out.push(item);
-	}
-
-	return out;
-};
-
-// The variables one matched CANDIDATE's finding names: the file's path vars,
-// `{what}` (its own name, else its piece, else what it is and where), the items
-// the filter caught, its own scalars, and the writes the rule CAUGHT.
-const candidateVars = (c: Candidate, filter: QueryFilter, scope: QueryScope, ctx: FileContext): ReportVars => {
-	const vars: ReportVars = { ...fileVars(ctx), what: c.name ?? c.location?.piece ?? describePiece(c) };
-	listFactVars(vars, c, filter, scope);
-	collectScalars(c, vars);
-	// `{assignments}`: the values this code writes into. Only the writes the rule
-	// CAUGHT: naming the piece's private locals too described one param write as
-	// a list of everything the function ever touched.
-	const written = [
-		...new Set(
-			listHit(c.assignments ?? [], filter, "assignments", scope)
-				.map((a) => (isObj(a) ? (a.value ?? a.target) : undefined))
-				.filter((v): v is string => typeof v === "string" && Boolean(v)),
-		),
-	];
-	if (written.length) vars.assignments = written.join(", ");
-
-	return vars;
-};
-
-// The variables one FILE-level finding names: every scalar fact, the entities the
-// file holds, the items the filter refutes.
-const fileLevelVars = (ctx: FileContext, filter: QueryFilter, scope: QueryScope): ReportVars => {
-	const vars = enrichedVars(ctx);
-	const facts = ctx.facts;
-	const entities = [...new Set(facts?.entities ?? [])].join(" + ");
-	const violations = violationsOf(facts ?? {}, filter, scope).join(", ");
-	if (entities) vars.entities = entities;
-	if (violations) vars.violations = violations;
-
-	return listFactVars(vars, facts ?? {}, filter, scope);
-};
-
-// The entry's own report template, when it carries one. The string fields are
-// read through the shared typed-field walk; the list and the fix keep their
-// own shapes.
-const REPORT_STRING_KEYS = ["description", "message", "ask", "code", "path", "place", "from"] as const;
-const isString = (v: FieldValue): v is string => typeof v === "string";
-
-const reportOf = (entry: QueryFilter): ReportValue => {
-	const report = fieldOf(entry, "report");
-	if (typeof report === "string") return report;
-	if (!isRecordValue(report)) return null;
-	const obj: ReportObject = {};
-	for (const key of REPORT_STRING_KEYS) {
-		const v = typedField(report, key, isString);
-		if (v !== undefined) obj[key] = v;
-	}
-	if (isList(report.to)) obj.to = report.to.filter(isString);
-	const fix = report.fix;
-	if (typeof fix === "string" || isRecordValue(fix)) obj.fix = fix;
-
-	return obj;
-};
-
-// What one check run appends to: the findings list, the producer, the run's
-// dedupe store.
-type Sink = { out: Finding[]; findingFrom: FindingFrom; dedupe?: SeenStore };
-
-// What one infer entry is judged against: the rule, the file, the filter and
-// its scope, and where findings go.
-type EntryAsk = { inv: Rule; ctx: FileContext; filter: QueryFilter; scope: QueryScope; sink: Sink };
-
-// The file answered the filter: one finding about the FILE, unless its place
-// was already spoken for across the run.
-const fileFinding = (entry: QueryFilter, ask: EntryAsk): void => {
-	const { inv, ctx, filter, scope, sink } = ask;
-	if (deduped(inv, ctx, sink.dedupe)) return;
-	const stated = resolvePlace(reportOf(entry) ?? inv.report ?? null, ctx);
-	sink.out.push(
-		sink.findingFrom(
-			{ key: "infer", report: stated },
-			"rule",
-			ctx.rel,
-			`rule:${inv.id}:infer`,
-			fileLevelVars(ctx, filter, scope),
-		),
-	);
-};
-
-// One matched candidate's finding — once per piece: two factories in one file
-// are two things to delete; the same piece answering two entries is one.
-const candidateFinding = (c: Candidate, entry: QueryFilter, ask: EntryAsk & { spoken: Set<string> }): void => {
-	const { inv, ctx, filter, scope, sink, spoken } = ask;
-	const who = c.name ?? c.location?.piece ?? "?";
-	if (!speakOnce(spoken, who)) return;
-	const report = resolvePlace(reportOf(entry) ?? inv.report ?? null, ctx);
-	sink.out.push(
-		sink.findingFrom(
-			{ key: "infer", report, line: c.lines?.[0] ?? 1 },
-			"rule",
-			ctx.rel,
-			`rule:${inv.id}:infer:${who}`,
-			candidateVars(c, filter, scope, ctx),
-		),
-	);
-};
-
-// One infer entry, asked of the file first, then of every candidate. A filter
-// that answers for the file is a finding about the file; one that only answers
-// for a declaration is a finding about that declaration. No list of "which
-// facts exist where" is needed — the facts answer for themselves.
-
-const checkEntry = (
-	entry: QueryFilter,
-	inv: Rule,
-	ctx: FileContext,
-	run: { spoken: Set<string>; sink: Sink },
-): void => {
-	const facts = ctx.facts;
-	if (!facts) return;
-	const filter = filterOf(entry);
-	// The scope IS the file's facts (plus the tree), so a rule can compare one
-	// fact with another — `$location.fileName` against `location.files`. A
-	// `location:` filter needs the architecture to resolve a node slug to paths.
-	const scope: QueryScope = { ...facts, arch: ctx.arch, fileRel: ctx.rel };
-	const ask: EntryAsk = { inv, ctx, filter, scope, sink: run.sink };
-	if (matches(facts, filter, scope)) {
-		fileFinding(entry, ask);
-
-		return;
-	}
-	for (const c of facts.candidates ?? []) {
-		// `$` inside a candidate filter names the candidate's OWN facts too, so a
-		// rule can compare a function with itself. File facts keep priority on a
-		// key clash (`{ ...c, ...scope }`).
-		// `pieceOnly`: the file's own answer was already asked (`matches(facts, …)`
-		// above), so the fallback to the file's `imports`/`exports` must not turn a
-		// file-wide law into one finding per declaration.
-		const candidateScope: QueryScope = { ...c, ...facts, arch: ctx.arch, fileRel: ctx.rel, pieceOnly: true };
-		if (!matches(c, filter, candidateScope)) continue;
-		candidateFinding(c, entry, { ...ask, spoken: run.spoken });
-	}
-};
-
-const checkInfer = (inv: Rule, ctx: FileContext, sink: Sink): void => {
-	// ONE finding per PIECE per rule. A piece can answer two `infer` entries of
-	// the same rule (a `const` holding an arrow is the variable and the function),
-	// and the reader does not need the same sentence twice with the same name.
-	const spoken = new Set<string>();
-	for (const entry of inv.infer) checkEntry(entry, inv, ctx, { spoken, sink });
-};
-
-// Does this filter read a declaration's `resolution` fact? Then the lazy
-// resolution must be materialised before the filter is asked.
-
-const namesResolution = (filter: QueryFilter): boolean => {
-	if (isList(filter)) return filter.some(namesResolution);
-	if (!isObj(filter)) return false;
-
-	return Object.keys(filter).some((key) => key === "resolution" || namesResolution(fieldOf(filter, key)));
-};
-
-// The code-entity slugs a filter names — `{ entity: { <slug>: … } }` (the keys
-// of the `entity` object are slugs) or a `$entity.<slug>` reference. These
-// are the entities whose object literals resolution resolves against.
-
-const entitySlugs = (filter: QueryFilter, out: Set<string>): void => {
-	if (typeof filter === "string") {
-		const match = /\$entity\.([\w-]+)/.exec(filter);
-		if (match) out.add(match[1]);
-		return;
-	}
-	if (isList(filter)) {
-		for (const entry of filter) entitySlugs(entry, out);
-		return;
-	}
-	if (!isObj(filter)) return;
-	for (const key of Object.keys(filter)) {
-		const value = fieldOf(filter, key);
-		if (key === "entity" && isObj(value)) for (const slug of Object.keys(value)) out.add(slug);
-		else entitySlugs(value, out);
-	}
-};
-
-// The object-entity slugs a rule names (in `when` or any `infer` entry).
-const ruleObjectSlugs = (inv: Rule): string[] => {
-	const slugs = new Set<string>();
-	if (inv.when != null) entitySlugs(inv.when, slugs);
-	for (const entry of inv.infer) entitySlugs(entry, slugs);
-
-	return [...slugs];
-};
-
-// The slugs the whole config asks the project-wide `entity` scope for: the same
-// `when`/`infer` walk that decides whether the scope is read at all, children
-// included. A `where` gate asks the candidate, never the scope, so it names no
-// slug here.
-const namedEntitySlugs = (invs: readonly Rule[], out: Set<string> = new Set()): Set<string> => {
-	for (const inv of invs) {
-		if (inv.when != null) entitySlugs(inv.when, out);
-		for (const entry of inv.infer) entitySlugs(entry, out);
-		namedEntitySlugs(inv.children, out);
-	}
-
-	return out;
-};
-
-// Every css template the file's candidates carry (`framework.css.*`).
-const templatesOf = (ctx: FileContext): { declarations?: FieldValue }[] =>
-	(ctx.facts?.candidates ?? []).flatMap((candidate) => candidate.framework?.css?.templates ?? []);
-
-// Materialise `resolution` on the file's css templates for a rule that
-// reads it. The objects are the literals of the entities the rule NAMES — a
-// filter that references no entity gets no objects (reported as such, never
-// silently resolved against a project-wide scan).
-//
-// NO OBJECT SOURCE means the file was not read this run: its templates carry the
-// resolutions the run that wrote the record already materialised, and resolving
-// them again against nothing would replace the answer with an empty one.
-const materialiseRuleResolution = (inv: Rule, ctx: FileContext): void => {
-	if (!(namesResolution(inv.when ?? null) || inv.infer.some(namesResolution))) return;
-	if (!ctx.objectsFor) return;
-	const objects = ctx.objectsFor(ruleObjectSlugs(inv));
-	for (const template of templatesOf(ctx)) materialiseResolution(template, objects);
-};
-
-// The top-level `report` is the message template for the checks' findings —
-// not a standalone finding of its own. The gates (ignore/where/when) only
-// decide whether the checks run at all. Exception: a rule with NO
-// checks (no infer) IS its own finding — passing the gates is
-// the violation (e.g. a `when: { entities: { some: ... } }` rule).
-const checkRule = (inv: Rule, ctx: FileContext, sink: Sink): void => {
-	// The two gates are the ONE `where` question, asked both ways: "is this file
-	// exempt" and "does the rule apply". `checkWhere` answers it; looping over the
-	// entries here was a second reading of the same list.
-	if (!checkWhere(inv.ignore, ctx.rel, ctx.arch, ctx.facts)) return;
-	if (inv.where.length && checkWhere(inv.where, ctx.rel, ctx.arch, ctx.facts)) return;
-	if (inv.when != null && !matches(ctx.facts ?? {}, inv.when)) return;
-	// Resolution is LAZY: computed only for a rule that asks about it, and
-	// only against the object entities that rule names.
-	materialiseRuleResolution(inv, ctx);
-	if (!inv.infer.length && inv.report) {
-		sink.out.push(
-			sink.findingFrom({ key: null, report: inv.report }, "rule", ctx.rel, `root:${inv.id}`, enrichedVars(ctx)),
-		);
-	}
-	checkInfer(inv, ctx, sink);
-	for (const child of inv.children) checkRule(child, ctx, sink);
-};
-
-const checkRules = (
-	...args: [rules: Rule[], ctx: FileContext, out: Finding[], findingFrom: FindingFrom, dedupe?: SeenStore]
-): void => {
-	const [rules, ctx, out, findingFrom, dedupe] = args;
-	for (const inv of rules) checkRule(inv, ctx, { out, findingFrom, dedupe });
-};
-
-export { checkRules, namedEntitySlugs };
+export { PLUGIN, plugin, rule, rules };

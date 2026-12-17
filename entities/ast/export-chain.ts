@@ -19,7 +19,7 @@ import { Node, type Project, type SourceFile, type Statement } from "ts-morph";
 import { exportsOf } from "./file-exports";
 import { DEFAULTS } from "../../config/defaults";
 import { importNameModules } from "./resolve";
-import { loadSourceFile, type AliasMap } from "./project";
+import type { AliasMap } from "./project";
 import type { ExportFact } from "@md-code/follow-architecture/entities/facts";
 
 // The default depth of a barrel chain: a name that travels through more re-exports
@@ -103,18 +103,15 @@ const localExported = (sf: SourceFile): Set<string> => {
 	return exported;
 };
 
-// The parsed file, loaded only when the walk actually needs it.
+// The parsed file the run's project already holds. A file the project does not
+// hold (outside the batch, generated) is not parsed: the chain is about code the
+// tool can actually read.
 const sourceAt = (ctx: ChainCtx, rel: string): SourceFile | null => {
 	const project = ctx.project;
 	if (!project) return null;
 	const abs = path.resolve(ctx.repoRoot, rel);
-	const known = project.getSourceFile(abs);
-	if (known) return known;
-	try {
-		return loadSourceFile(project, abs, fs.readFileSync(abs, "utf8"));
-	} catch {
-		return null;
-	}
+
+	return project.getSourceFile(abs) ?? null;
 };
 
 const factsOf = (ctx: ChainCtx, rel: string): ModuleFacts | null => {
@@ -126,7 +123,7 @@ const factsOf = (ctx: ChainCtx, rel: string): ModuleFacts | null => {
 	const text = sf.getFullText();
 	const cached = cache.get(rel);
 	if (cached && cached.text === text) return cached;
-	const importMap = importNameModules(sf, ctx.repoRoot, ctx.aliases, ctx.repoFiles);
+	const importMap = importNameModules(sf, ctx.repoRoot, undefined, ctx.repoFiles);
 	const facts = { text, exports: exportsOf(sf, importMap, { ...ctx, rel }), local: localExported(sf) };
 	cache.set(rel, facts);
 

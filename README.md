@@ -1,6 +1,6 @@
 # @md-code/follow-architecture
 
-ESLint rule + CLI that validates code against a declarative architecture. The plugin
+ESLint rule that validates code against a declarative architecture. The plugin
 knows nothing about your project — everything (paths, names, rules, fixes) lives in
 `architecture.yaml`.
 
@@ -45,13 +45,13 @@ pnpm add -D @md-code/follow-architecture
 
 | Package | Where it comes from | Why |
 | --- | --- | --- |
-| `@md-code/utils` | `dependencies` | shared repo-root, walk and index helpers (installed for you) |
+| `@md-code/utils` | `dependencies` | shared repo-root, shared store and import-graph helpers (installed for you) |
 | `@md-code/eslint-plugin` | `dependencies` | the shared ESLint shell of every md-code rule: the file scope the ESLint config decides (`files`, `ignores`), read through one door (installed for you) |
 | `ts-morph`, `@typescript-eslint/parser` | `dependencies` | every file is read with the TypeScript compiler API |
 | `js-yaml`, `minimatch`, `remeda` | `dependencies` | the architecture file, the globs, the pipeline |
 | `postcss`, `postcss-scss`, `postcss-selector-parser`, `postcss-value-parser`, `stylis`, `css-tree`, `tailwindcss` | `dependencies` | the CSS and class-list facts (a styles contract can be part of the architecture) |
-| `highlight.js` | `dependencies` | code panels in the `--overview` page |
-| `eslint` | peer `>=8.40.0` | the rule is an ESLint rule; bring your own ESLint |
+| `highlight.js` | `dependencies` | code panels in the overview page |
+| `eslint` | peer `>=9.30.0` | the rule is an ESLint rule; bring your own ESLint |
 
 Node `>=18`. The interactive overview ships prebuilt inside `dist/`: React,
 `styled-components`, `@md-code/sections` and `esbuild` are `devDependencies` here and
@@ -61,193 +61,87 @@ Minimal configuration — one ESLint plugin, one YAML file:
 
 ```js
 // eslint.config.js
-import fa from "@md-code/follow-architecture";
+const { plugin } = require("@md-code/follow-architecture");
 
-export default [
-	// ...your own config...
-	...fa.configs.with({ ignores: ["apps/**", "scripts/**", "**/*.js"] }),
+module.exports = [
+	// the project's own scope: which files are not under the contract.
+	{ ignores: ["apps/**", "scripts/**", "**/*.js"] },
+	{
+		files: ["**/*.ts", "**/*.tsx"],
+		plugins: { "md-code-arch": plugin },
+		rules: {
+			"md-code-arch/follow-architecture": [
+				"error",
+				{
+					config: "architecture.yaml",
+					overviewPath: "reports/architecture-overview.html",
+				},
+			],
+		},
+	},
 ];
 ```
 
-That is the whole wiring: `fa` **is** the plugin (`{ meta, rules, configs }`).
-`fa.configs.recommended` is the same block with the defaults only (the
-`architecture.yaml` above the linted project, no scope, no report);
-`fa.configs.with({ ignores, indexPath, exportPath, config, chunk, memoryBudget })` fills
-in what a repository has to say — the globs it does not put under the contract, the
-shared file index, the HTML overview (`exportPath`; `overview` is its old spelling and
-`exportPath` wins when both are given), the architecture file, and how much of the
-repository one index run reads at a time (`chunk`, default `50` files) and heap it may
-spend (`memoryBudget`, default `512` MB; see [Index and memory](#index-and-memory)).
-`ignores` reaches ESLint twice from that one list: the rule's `ignores` option and a
-flat `{ ignores }` block in front of it. The package knows no repository: the scope is
-a parameter.
+That is the whole wiring: `plugin` is what a config spreads into `plugins` and `rules`
+is the same map without the wrapper (the shape an ESLint plugin exports); the package
+also exposes `rule`, the single rule object, on its own. The rule id is
+`md-code-arch/follow-architecture` — the key the published config registers the
+plugin under, and the one `constants.ts` names; registering the plugin under
+another key makes the index lookup come back empty and the build fail with the
+shared "lists no file" notice. `plugin` is what a config spreads into `plugins`
+and `rules` is the same map without the wrapper. The lint root is the directory
+ESLint runs in, and `config` names the architecture file relative to it.
 
-## Quick start
+There is no separate build script, no CLI and no helper object that preconfigures the
+run: the plugin is an ordinary ESLint plugin and the rule's options are the object
+above. Everything the run needs is a rule option — see [Options](#the-eslint-rule).
 
-```sh
-# the report to stdout (exit 1 with findings under --check):
-npx follow-architecture --config architecture.yaml --out reports/follow-architecture.md
-npx follow-architecture --config architecture.yaml --check
+## What the rule reads from the architecture file
 
-# the interactive, self-contained HTML overview:
-npx follow-architecture --config architecture.yaml --overview reports/architecture-overview.html
-```
+The file's four keys are the contract itself — `aliases`, `entities`, `nodes`,
+`rules` — explained in depth below. The rule needs no other option to answer: an
+unknown key is a config error that names the allowed keys with their meanings, never
+a silent no-op.
 
-From this repository, build the package once and drive its `bin/` entry:
-
-```sh
-pnpm build
-node dist/bin/follow-architecture.js --config architecture.yaml --out reports/follow-architecture.md
-node dist/bin/follow-architecture.js --config architecture.yaml --check
-node dist/bin/follow-architecture.js --config architecture.yaml --overview
-```
-
-Run the `bin/` entry, not `dist/main.js`: `main.js` is the module the `bin` script
-calls — `node dist/main.js` exits 0 and prints nothing.
-
-A full walk of this monorepo can exhaust Node's default heap, which is why the rule
-plans its own memory in chunks instead of asking the caller for a bigger heap. The
-index run does not need that much: it reads the repository in chunks and holds one
-chunk at a time — see [Index and memory](#index-and-memory).
-
-## Command line
-
-```sh
-follow-architecture [--config <path>] [--cwd <dir>] [--ext <.ext>]... [--ignore <glob>]...
-                    [--ignore-dir <name>]... [--files <path>]... [--out <path>] [--overview [path]]
-                    [--index <path|off>]
-                    [--barrel-depth <n>] [--chunk <n>] [--memory-budget <mb>] [--check]
-```
-
-| Flag | Meaning |
-| --- | --- |
-| `--config <path>` | The architecture file. Default `architecture.yaml` |
-| `--cwd <dir>` | Where the scan begins, and the anchor `--config` is resolved against |
-| `--ext <.ext>` | Add a source extension (repeatable, on top of the built-in list) |
-| `--ignore <glob>` | Repo-relative glob not read (repeatable) |
-| `--ignore-dir <name>` | Do not enter this folder (repeatable, any depth) |
-| `--files <path>` | Check only this file or folder (repeatable). The walk starts AT these paths: the rest of the tree is neither walked nor held, so imports of a file outside the list resolve to nothing |
-| `--out <path>` | Write the text report here; without it the report goes to stdout |
-| `--overview [path]` | Write the self-contained HTML overview; alone it writes `architecture-overview.html` at the repo root |
-| `--index <path\|off>` | Where the run's index lives, or `off` for a run that neither reads nor writes one |
-| `--barrel-depth <n>` | How many barrels a name may pass through while the run looks for the file that DECLARES it (default `8`, integer ≥ 1) |
-| `--chunk <n>` | How many files a run reads at a time (default `50`, integer ≥ 1). Set by the rule from the ESLint config's `chunk`; the flag carries the same number to a run started by hand |
-| `--memory-budget <mb>` | The heap a run may spend before it settles what it has read and carries on (default `512`, integer ≥ 1, never more than `--max-old-space-size`). The rule option is `memoryBudget` |
-| `--check` | Exit 1 when there is at least one finding |
-| `--help`, `-h` | Print the usage line |
-
-There is no `--roots`: the scan starts at the repo root (or `--cwd`); `--ignore`,
-`--ignore-dir` and `--ext` narrow what is walked, and `--files` narrows both the
-walk and the report — a folder named there is the tree the run reads, and nothing
-else is stat-ed. A flag that takes a value consumes the next argument; `--overview` alone
-takes none. The scan scope is never the YAML's — see [Scan scope](#scan-scope).
-
-### Exit codes
-
-| Code | Meaning |
-| --- | --- |
-| `0` | The run finished and (with `--check`) no finding was produced |
-| `1` | `--check` and at least one finding, an unreadable/invalid `architecture.yaml`, or an internal crash |
-
-Without `--check` findings never change the exit code — the CLI is a report
-generator; the ESLint rule is what fails a build. A config mistake prints one
-sentence naming what the file claims and what it may claim instead; a crash of the
-tool prints the debug report (below).
-
-### Debug report
-
-When the tool fails — the rule in `pnpm lint`, the command line, the background
-warm — the terminal gets a debug report, once per kind of failure:
-
-```text
-follow-architecture 0.3.5 — debug report. Paste it into an issue: https://github.com/DrBoria/follow-architecture/issues/new?template=debug-report.md
-mode: eslint (the rule md-code/follow-architecture)
-config: architecture.yaml
-node v22.11.0 · linux x64 · 6.8.0-49-generic
-phase: index.write
-file: packages/x/y.ts
-key: facts.css.templates[0].node
-message: record holds a SourceFile at facts.css.templates[0].node and cannot be stored; read as stale next run
-stack:
-  TypeError: Converting circular structure to JSON
-      at jsonOf (…/fa-values.js:25:10)
-      …
-```
-
-What it is made of: the phase of the run that failed, the file relative to the
-repository root, the key of the fact or option involved when one is known, the
-message, the first lines of the stack, the tool version, the mode, the config
-file and the runtime — the things an issue needs. It never contains a line of
-your source or the content of the config; home directories are `~`. Nothing is
-written anywhere and nothing is configured: a failure prints, that is all. In
-the ESLint rule the failed file also gets one finding pointing at the terminal,
-and the lint server keeps running.
-
-To report: open an issue from the link in the header, paste the block, the
-command or ESLint config you ran (without private paths) and
-`npx follow-architecture --version`.
-
-### Which paths are relative to what
+### Where each value is resolved from
 
 | Value | Resolved against |
 | --- | --- |
-| `--config`, `--cwd` | the process working directory |
-| `--out` | the process working directory |
-| `--overview` | the **repo root** (the directory of the resolved `--config`, or `--cwd` when given) |
-| `--index`, rule option `indexPath` | the repo root (absolute paths used as given) |
-| rule option `exportPath` | the repo root |
-| `--files`, `--ignore`, `--ignore-dir` | the repo root |
+| rule option `config` | the linted root (the directory ESLint runs in) |
+| rule option `configs` values | the linted root |
+| rule option `tsconfig`, `aliases` | given as repo paths or taken from the project |
+| rule option `indexPath` | the linted root (the store FILE is `@md-code/utils/index/sharedStoreFile`) |
+| rule option `overviewPath` | the linted root; `false` writes no page |
 
-The repo root is where the architecture file lives — the SAME anchor the ESLint rule
-uses — so `--config ../arch.yaml` scans the repo that file describes. An explicit
-`--cwd` overrides that anchor. The root is canonicalised (`fs.realpathSync`) before
-it becomes a path, so the index, its header and every absolute path in it agree even
-when the same directory is reachable under a symlinked spelling.
-
-### `--config` discovery
-
-`--config <path>` is the only way to name the architecture file; the default is
-`architecture.yaml` in the working directory. The file may be YAML or JSON
-(`architecture.yaml`, `architecture.yml`, `architecture.json`) — the same file the
-ESLint rule reads through its `config` option, and which file was loaded is visible
-in the report and in every finding.
+The linted root is canonicalised (`fs.realpathSync.native`, the helper `canonicalRoot`
+in `@md-code/utils/fs`) before it becomes a path, so the index, its header and every
+absolute path in it agree even when the same directory is reachable under a symlinked
+spelling (and on Windows two case spellings collapse to one).
 
 ### Scan scope
 
-The tool ships the scope every repository shares, and nothing else:
-
-| What | Where it comes from |
-| --- | --- |
-| Folders never entered — `node_modules`, `.git`, `.github` (generated output such as `dist` or `coverage` is the repository's own scope, see below) | `IGNORE_DIRS` in `ignore.ts`, the tool's own list |
-| Repo-relative paths not read (`IGNORE_PATHS` in `ignore.ts`) | **empty** — the apps, the tooling scripts and every JS file are a repository's decision, not the tool's |
-
-`IGNORE_PATHS` used to carry the scope of this package's own monorepo (the apps,
-the deployable platform packages, `scripts/**`, `**/*.js`). A published tool that
-ships that list hides an `apps/` folder, a `scripts/` folder and every `.js` file in
-every consumer that happens to use the same names — code nobody asked it to skip.
-It is empty now: a repository states its own scope once, in its ESLint config, and
-both callers read it — the rule's `ignores` option and the CLI's `--ignore` flags.
-Both ADD to the defaults, so the tool's universals still apply.
-
-This repository (md-starter) states its list ONCE, in its own ESLint config —
-the root `eslint.config.cjs` — and reads it three times:
+The rule answers exactly the files ESLint hands it — the ESLint config's `files` and
+`ignores` decide which files the rule is even asked about:
 
 ```js
-// eslint.config.cjs (this repository's, not published)
-const REPOSITORY_IGNORE = ["apps/**", "packages/api/**", "scripts/**", "**/*.js", /* … */];
+// consumer's eslint.config.js
 module.exports = [
-	{ ignores: REPOSITORY_IGNORE },
-	...fa.configs.with({ ignores: REPOSITORY_IGNORE, overview: "reports/architecture-overview.html" }),
-	/* …the uniqueness products, wired by the repository's config package */
+	{ ignores: ["apps/**", "scripts/**", "**/*.js"] },
+	{
+		files: ["**/*.ts", "**/*.tsx"],
+		plugins: { "md-code-arch": plugin },
+		rules: { "md-code-arch/follow-architecture": "error" },
+	},
 ];
-module.exports.ignores = REPOSITORY_IGNORE;
 ```
 
-The linter reads the `{ ignores }` block, the rule reads the `ignores` option
-`fa.configs.with` puts into it, and the CLI run reads the same list for its
-`--ignore` flags — `node scripts/fa.mjs` (`pnpm architecture`), and the fa step of
-`scripts/index-warm.mjs`, which spawns it. A consumer does the same in its own
-config; there is never a second copy to drift.
+There is no glob option and no folder list to keep in sync: the rule reads its
+file list from ESLint (`@md-code/eslint-plugin/scope`), so a file the config skips is a
+file the rule is never asked about, and the two can never disagree. This is the whole
+scope story: the package ships no folder list, path list or extension list of its own; a
+repository states its scope once, in its ESLint config. The one other way files enter the
+run is `aliases` and `repoFiles` — the import list the resolver reads — which is always
+the same list ESLint hands over, never a second walk.
 
 ## `architecture.yaml`
 
@@ -572,7 +466,7 @@ through the provider, never imported by the code that renders with it.
         - kind: { initializer: { origin: { in: [defineTheme, withStatuses] } } }
         - and:
             - kind: { initializer: { is: { equals: ObjectLiteralExpression } } }
-            - kind: { initializer: { members: { where: { filter: { name: { in: [colors, shadows, zIndex, …] } }, by: { length: { gte: 8 } } } } } }
+            - kind: { initializer: { members: { where: { filter: { name: { in: [colors, shadows, zIndex, …] } }, by: { length: { gte: 8 } } } } } } } }
   actions:
     import:
       where: [{ entity: theme }, { entity: themeProvider }, { entity: barrel }, { entity: testCode }]
@@ -979,9 +873,9 @@ every import and re-export fact carries the answer:
 
 The chain ([entities/ast/export-chain.ts](entities/ast/export-chain.ts)) follows
 `exports[].from` hop by hop, through aliases. It stops at a CYCLE and at the budget
-`barrelDepth` (the rule option, the CLI's `--barrel-depth`, `8` unless given — a TOOL
-setting: where a name is judged is the law, not a per-repo knob). Both answer `null`,
-and the edge then stays on the module file.
+`barrelDepth` (the rule option, `8` unless given — a TOOL setting: where a name is
+judged is the law, not a per-repo knob). Both answer `null`, and the edge then stays
+on the module file.
 
 An import edge is SPLIT by declaring file: one edge per file a name came from, and the
 module edge remains only for the names that stayed or never resolved. So a filter may
@@ -1119,9 +1013,9 @@ Loading the syntax, collecting the candidates, attaching the readers' facts, rea
 the file's facts and classifying them is a single function —
 [`walkFile`](code-entities/walk.ts) — and one context names everything a consumer may
 say: `rel`, `arch`, `repoRoot`, `repoFiles`, `aliases`, `project`, `sf`, `text` (the
-editor's buffer), `usage` (the `references` answers), `record` and `depth`. The CLI pipeline,
-the editor's project index and the report's entity cards call it and nothing else, so
-the same file classifies the same way everywhere.
+editor's buffer), `usage` (the `references` answers), `record` and `depth`. The
+extraction, the editor's project index and the report's entity cards call it and
+nothing else, so the same file classifies the same way everywhere.
 
 ## Report
 
@@ -1144,8 +1038,8 @@ list**.
 ### Where the wording lives
 
 The engine observes and decides **facts**; the report turns facts into **language**,
-once, for every consumer (the CLI text, the linter message, the interactive overview).
-No module outside `report/errorTypes/` writes a sentence about a finding.
+once, for every consumer (the rule's message, the interactive overview). No module
+outside `report/errorTypes/` writes a sentence about a finding.
 
 ```
 report/errorTypes/
@@ -1222,14 +1116,14 @@ When nothing qualifies, no move is offered and the repair is the removal.
 | [entities/tree/](entities/tree) | **where** files may live: `build.ts` (nodes → path variants + entity homes), `match.ts` (a path → its node, and whether that node is real there), `entries.ts` (walking a path, reporting undeclared entries) |
 | [nodes/](nodes) | `children.ts`, `child-entities.ts`, `similar.ts`; the home lookup lives in [entities/location/homes.ts](entities/location/homes.ts) |
 | [nodes/finally/](nodes/finally) | the built-in structure rule: `required.ts` (is this folder an instance of its node?), `queries.ts` (does this file match a child's query?), `relations.ts` (does this file reach code it may not?), `entities.ts` (does its kind fit the node?), `emit.ts` (one finding per decision) |
-| [rules/](rules) | a rule's own keys: `normalize.ts`, `name.ts`, `vars.ts`, `list-vars.ts`, `index.ts` (the evaluation) |
+| [rules/](rules) | a rule's own keys: `normalize.ts`, `name.ts`, `vars.ts`, `list-vars.ts`, `runtime.ts` (the evaluation), `index.ts` (the declaration) |
 | [report/errorTypes/](report/errorTypes) | **the words**: message, repairs, destinations, the ids the picture uses |
 | [report/user-report/](report/user-report) | the interactive overview: data → JSON → React |
 
 ### The overview page
 
-`--overview [path]` writes one self-contained HTML file (no server, no network, no
-sidecar assets) that renders the architecture as a browsable model:
+The HTML overview (`overviewPath`) is one self-contained HTML file (no server, no
+network, no sidecar assets) that renders the architecture as a browsable model:
 
 | screen | what it answers |
 | --- | --- |
@@ -1304,8 +1198,8 @@ carry the engine's structured `data.repair`, so the UI never parses message text
 
 The page inlines a React app compiled at **package build time**, not on first use:
 `scripts/build-report-bundle.mjs` writes `dist/report/user-report/build/bundle.prebuilt.js`,
-which ships inside `dist/`. A published CLI therefore never needs `esbuild`, React or
-`styled-components` at runtime.
+which ships inside `dist/`. A published install therefore never needs `esbuild`, React
+or `styled-components` at runtime.
 
 Contributors running from source without a build still get overviews: when the asset is
 missing, the bundle is compiled on the fly and cached in `os.tmpdir()`. `pnpm build` =
@@ -1314,135 +1208,138 @@ missing, the bundle is compiled on the fly and cached in `os.tmpdir()`. `pnpm bu
 
 ## The ESLint rule
 
-Rule name: **`md-code/follow-architecture`**, severity `error` in the config above
-(`meta.type: "problem"`). It is the same engine as the CLI: same architecture file,
-same facts, same wording — a finding the CLI prints is a diagnostic the editor
-underlines, on the line the violation starts at.
+Rule name: **`md-code-arch/follow-architecture`** — the canonical id (`PLUGIN/rule-name`
+from `constants.ts`, where `PLUGIN` names the published key a config registers the
+plugin under). A config that registers the plugin under another key gets an empty
+scope and the build fails with the shared notice — it must register under
+`md-code-arch`. Severity
+comes from the config (`error` in the example above), `meta.type: "problem"`. The rule
+is the package: same engine, same architecture file, same facts, same wording — a
+finding the engine decides is an ESLint diagnostic the editor underlines, on the line
+the violation starts at.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `config` | `string` | `architecture.yaml` | The architecture file's path |
-| `configs` | `object` | — | Tool config paths (`tailwind.config.js`, an SCSS entry): key → path, read once per run |
-| `include` | `string[]` | — | Only files matching these globs are checked |
-| `exts` | `string[]` | the built-in list | Source extensions, added to `.ts`, `.tsx`, `.js`, `.jsx`, `.mts`, `.cts`, `.vue`, `.svelte` |
+| `config` | `string` | `architecture.yaml` | The architecture file, repo-relative |
+| `configs` | `object` | `{}` | Tool config paths (`tailwind.config.js`, an SCSS entry): key → path, read once per run |
 | `similarity` | `number` | `0.6` | Threshold for the "similar file" facts |
 | `barrelDepth` | `integer ≥ 1` | `8` | How many barrels a name may pass through before the name stays on the module |
-| `chunk` | `integer ≥ 1` | `50` | How many files a run reads at a time (see [Index and memory](#index-and-memory)) |
-| `memoryBudget` | `integer ≥ 1` | `512` | The heap an index run may spend, in MB, before it settles what it has read and carries on (see [Index and memory](#index-and-memory)) |
-| `ignoreDirs` | `string[]` | the tool's list | Folder names not entered, added to `node_modules`, `.git`, `.github` |
-| `ignores` | `string[]` | `[]` | Repo-relative file globs skipped — the repository's own scope, added to the (empty) default |
-| `exportPath` | `string \| false` | `false` | Where the rule writes its HTML overview; off unless a path is given |
-| `indexPath` | `string \| false \| null` | `null` | The shared file index; `false` turns the index gate off, `null` derives it (`<exportPath>/index/file-index.jsonl`, or the tool's default file) |
-| `warmIndex` | `boolean` | `true` | `false` never starts a background `pnpm index:warm` |
+| `tsconfig` | `string \| null` | `null` | The tsconfig the parser resolves aliases through; `null` = TypeScript's own default |
+| `aliases` | `{ name, location }[]` | `[]` | Import aliases the project declares outside TypeScript |
+| `overviewPath` | `string \| false` | `false` | Where the rule writes its HTML overview; off unless a path is given |
+| `indexPath` | `string` | `node_modules/.cache/md-code/follow-architecture` | The FOLDER of the index, relative to the linted root — the store FILE is always the shared one (`@md-code/utils/index/sharedStoreFile`) |
+| `indexFile` | `string` | `fa-follow-architecture.sqlite` | This tool's table family name inside the shared store (kept for the fingerprint) |
+| `bundleFile` | `string` | `bundle.prebuilt.js` | The file name of the prebuilt report bundle |
+| `progress` | `boolean` | `true` | Report build progress on stderr |
+| `memory.chunkFiles` | `integer ≥ 1` | `50` | How often the check loop beats the store (heartbeat + progress) — a cadence, not a read chunk (see [Index and memory](#index-and-memory)) |
+| `memory.budgetMb` | `integer ≥ 1` | `512` | The heap the run measures itself against, in MB (the number you gave, or the heap Node was started with): the shared watchdog reports crossed steps, nothing else (see [Index and memory](#index-and-memory)) |
 
-The option is an object, as it is for the sibling rules, and the table is the schema:
-an unknown key is a configuration error (`additionalProperties: false`). There is no
-`root` option: the repo root is the directory ESLint runs in (its `cwd`), the same
-anchor the sibling rules read. Nothing is searched for — the architecture file is a
-parameter (`config`) and may live in another repository; holding it never moves the
-analysis.
+The option is one object, as it is for the sibling rules, and the table is the schema:
+`SCHEMA` is derived from `DEFAULTS` by the shared `schemaFor` (`@md-code/eslint-plugin/options`),
+so a misspelled key is a configuration error (`additionalProperties: false`), never a
+silently ignored option. There is no `root` option: the repo root is the directory ESLint
+runs in (its `cwd`), the same anchor the sibling rules read. Nothing is searched for — the
+architecture file is a parameter (`config`) and may live in another repository; holding it
+never moves the analysis. There is no extension list, no folder list and no glob list: which
+files the rule answers is ESLint's decision (`files`/`ignores`), and the rule never walks
+the disk itself.
 
-The rule sets no severity of its own: a finding is reported as `error` or `warn`
-exactly as the ESLint config gives the rule (`configs.with` writes `error`).
+The rule sets no severity of its own: a finding is reported as `error` or `warn` exactly
+as the ESLint config gives the rule (`meta.type: "problem"`; the shell's failure and
+cold-build notices go to the file the same way).
 
-**What is linted.** The tool's universal defaults — the `IGNORE_DIRS` list from
-`ignore.ts` (published as `@md-code/follow-architecture/ignore.js`): installed
-dependencies and generated output, the same in every repository — plus this
-repository's own `ignoreDirs` / `ignores`, then `include` narrowing. The path list
-`IGNORE_PATHS` ships **empty** (see [Scan scope](#scan-scope)): a repository states
-its own scope once, in `ignores` here and in the CLI's `--ignore` flags, and both
-read the same constant. The shared config package no longer spreads a scope of
-ours into its global `ignores`. Nothing here says a word about tests, so this package's
-own tests are in the lint area like any other file — a test that breaks a law the
-architecture describes is reported.
-
-**What the editor shows.** One diagnostic per finding: the finding's message, then
+**What the rule shows.** One diagnostic per finding: the finding's message, then
 `How to fix:` and the named repairs when the decision maker has any. Findings from a
 file's own facts, from peer files and from the accumulated verdicts all arrive this
-way. On a cold workspace the first line of every file is one sentence (see [Index](#the-rule-reads-the-index-never-builds-it)) and
-nothing else is reported for that file.
+way. Before the first build finishes, every file is reported with one cold sentence
+and nothing else is checked for it yet (see
+[Index](#the-rule-reads-the-index-never-builds-it)).
 
-**What the rule writes.** Exactly one file: the HTML overview at `exportPath`, the same
-self-contained page `--overview` produces, accumulated across every linted file and
-flushed when the run ends — debounced while the run continues, one last write on
-process exit. It never writes the index (that is the CLI and `pnpm index:warm`), never
-writes Markdown, and never edits a source file. `exportPath: false` runs the rule with
-no writes at all.
+**What the rule writes.** Exactly one file: the HTML overview at `overviewPath`, the same
+self-contained page written once at the end of each build (warm or cold) from the rows the
+store answers for — the findings and the corpus are read back from the store, not held in
+memory (`recordsOf` reads `fa_facts` for each file's facts and `fa_peers` for its classified
+pieces), so no whole-repo project is opened and the page draws the index's answer. When
+`overviewPath` is `false`/null the build writes no page at all, and a page it cannot write
+is one line on stderr while the build keeps its verdicts. The rule writes the index by
+itself (the build stores as it goes), never Markdown, and never edits a source file.
 
 ## Index
 
-A run keeps what it read in one index file (`.turbo/md-code/file-index.jsonl`, or
-`--index <path>`): per file, plain-data facts and the verdicts, so the next run reads
-the files that changed and the answers it already had. `--index off` neither reads nor
-writes it.
+A run keeps what it read in the shared store — the one file every md-code rule writes
+into, `node_modules/.cache/md-code/index.sqlite` (the shared store's own file; the
+configured `indexPath` names the FOLDER the tool's tables live in, and `indexFile`
+names this tool's table family inside it): per file, plain-data facts and the
+verdicts, so the next run reads the files that changed and the answers it already had.
+There is no option to turn the index off — it is the workspace state every md-code tool
+shares, and deleting it costs one build and changes no verdict.
 
 ### Index and memory
 
-The index is written **as the scan goes**, not at the end. A run that reads a chunk of
-files flushes their records before it opens the next chunk, so a run that dies at file
-9 000 of 12 000 leaves 9 000 records on disk: the next run finds those files fresh and
-reads only the rest. The unit of that promise is one chunk — a crash inside a chunk
-loses that chunk and nothing else.
+The index is written **as the scan goes**, not at the end. The extraction reads the repo
+in **import-graph groups** (`ensureGraph` from `@md-code/utils/index`): files that import
+one another are read together, one program per group, leaves first — an importer then
+reads a fact from the program that already holds its island — and the program is
+released before the next group opens. A run that dies at group 9 of 12 leaves the first
+groups' records on disk: the next run finds those files fresh and reads only the rest.
+The unit of that promise is one group — a crash inside a group loses that group and
+nothing else. A file the graph could not read is its own group (its facts need no
+imports of anyone) and is still written.
 
-How much a run holds at one time is decided by a chunk, never by the size of the
-repository: **every** run reads `chunk` files at a time (default **50**), opens one
-project per chunk — the chunk's files plus the repo files they import *directly*, one
-hop — and drops it before the next chunk opens. A `--files` folder is read the same
-way; a run of seven files is one chunk of seven.
+How much a run holds at one time is decided by the group, never by the size of the
+repository: a group project holds the group's files, and the repo files they import
+resolve inside a program that belongs to the graph — the group's own island is gone
+before the next opens. Seven files that import nothing are seven groups of one.
 
-The same number governs the answers: `references` and `implementations` are answered
-from the occurrence index (see below) in every run, so what a run reports does not
-depend on whether the repository happened to fit in one project.
+The heap is measured against `memory.budgetMb`, default **512** MB: the run calls
+`heapBudget(o.memory.budgetMb)` and `memoryWatch(o.memory.budgetMb, [0.7, 0.8, 0.9])`,
+so the budget is the number you gave, or the heap Node was started with when you gave
+none or gave nothing positive. Following the shared watchdog (also `@md-code/utils`),
+this package **only measures** a crossed step — the rule's streams carry ESLint's output
+and nothing else, so it prints no "flushed at N MB" line of its own and does not stop; a
+run on a repository its heap cannot hold gets slower, not quieter, and the group-per-group
+write above is what survives the crash. Neither number is a section of
+`architecture.yaml`: how much memory a scan may spend is a fact about the machine and the
+repository, not about the code the file describes.
 
-The chunk is `chunk` in the ESLint config, default 50 files: the number is a fact about
-how big this repository is, so it is written where the repository's other numbers are.
-A bigger chunk reads faster and holds more; a smaller one is cheaper on memory. Above
-the limit the run also says where it is — one plain line per chunk on stderr,
+`memory.chunkFiles`, default **50** files, is the check phase's **cadence**, not a read
+chunk: after every `chunkFiles` files the check loop beats the store with a heartbeat and
+a progress line (`checked % max(1, chunkFiles)`), so a run reports where it is without
+touching the store for every one of its files. It does not bound how many files a group
+project holds — the group does that — and it changes no verdict.
+
+The line the build prints while it works (`progress: true`, the default; one rewrite per
+second on stderr) is written by the shared reporter and looks like this:
 
 ```
-index: 1200 / 9400 files read
+follow-architecture index: check — 1200 of 9400 files · 84.1/s over the last 10 s · 14 s
 ```
 
-— which is the only sign of life a slow run gives.
+The stages are the build's own: `extract`, `usage`, `check` and, when the whole corpus
+was unchanged, `ready` (the last run answers at once and only the page is rewritten). A
+run that has nothing to build prints no line at all.
 
-The second number is the heap: `memoryBudget` in the ESLint config, default **512** MB
-(`--memory-budget` on the command line), and never more than the heap Node was actually
-started with — a process under `--max-old-space-size=1024` gets 512, one under `256`
-gets 256. After every chunk the run looks at what it has spent; past 80 % of the budget
-it makes the same write it was going to make anyway, says where it was, and reads the
-next chunk,
+There is no file count that turns a warning on and no "scanning N files with no scope"
+notice: the scope is ESLint's `files`/`ignores`, and the rule never walks the disk to find
+more (see [Scan scope](#scan-scope)).
 
-```
-index: flushed at 412 MB of 512 (index, src/a.ts) read=1200 total=9400
-```
-
-so a run on a repository it cannot hold gets slower instead of dying with nothing
-saved. Neither number is a section of `architecture.yaml`: how much memory a scan may
-spend is a fact about the machine and the repository, not about the code the file
-describes.
-
-The scan itself is chunked the same way: the checks of one chunk share a project, and it
-is gone before the next chunk begins.
-
-When a run walks more than **20 000** files and was given no `--ignore` at all, it prints
-one line on stderr before the report —
-
-> follow-architecture: scanning N files with no scope — pass the repository's ignores
-> (see the ESLint config) if this is not what you meant
-
-— a notice, not a finding and not an error: the scope of a repository is its own to
-state (see [Scan scope](#scan-scope)).
-
-Each record has four sections — `fa` (the slimmable facts), `fa-peers` (the
-candidates), `fa-out` (the verdicts) and `fa-usage` (the `references` answers) — and
-every section value carries the stat of the file it was computed from. The record's own
-mtime/size say whether the FILE changed, which is what the write path needs; the
+Each file's record holds five sections — `fa_facts` (its plain-data facts and
+candidates), `fa_peers` (the project-wide entity index — the pieces of every file the
+entity checks classified), `fa_findings` (the verdicts), `fa_usage` (the `references`
+answers) and `fa_manifest` (which files the rule owns and which of them changed) —
+and every section value carries the stat of the file it was computed from. The record's
+own mtime/size say whether the FILE changed, which is what the write path needs; the
 value's stamp says whether *that* section still describes the file, so a section
 written by another tool cannot make this one look fresh. A value without a stamp is
-read as stale once. Fingerprints are the tool identity (package version, the
-fact-changing option values, a content hash of `dist/`) plus the file's own mtime and
-size: bumping the package or changing an option makes every section stale once, exactly
-like editing a file does.
+read as stale once. The build's fingerprint is the package version, the record
+version, a digest of the fact-changing option values (`similarity`, `barrelDepth`,
+`tsconfig`, `config`, `configs`, `indexPath`, `indexFile`, the file count) and a
+content hash of `dist/`; the architecture file's own content is hashed beside them, so
+a rebuilt tool or a rebuilt architecture never serves rows a different build wrote. The
+manifest only re-parses a file whose mtime or size changed — or one a crashed build
+left `stale` — so editing `architecture.yaml` without a file's content changing does not
+re-run the extraction: change an option that the fingerprint covers, and every file is
+stale once.
 
 The one fact a file cannot answer about itself is `references` — who uses a published
 name is a statement about every other file. It is answered by **one** mechanism, in
@@ -1450,7 +1347,7 @@ every run: the occurrence index. Before the first file is read, the run scans th
 repository's text once with `ts.createScanner` and counts, per name, the files it
 appears in and the positions it appears at (a member position, `a.foo`, counted apart
 from a value position). Every `references` answer is then a lookup, and it is stored in
-the record it belongs to (`fa-usage` in the index) so a warm run reads it back rather
+the record it belongs to (`fa_usage` in the index) so a warm run reads it back rather
 than counting again.
 
 Cost: one text scan per cold run, no project over the whole repository, and therefore
@@ -1464,104 +1361,80 @@ repository still counts as a use of whatever name it mentions. `implementations`
 Editing `architecture.yaml` is not watched by the editor: restart the ESLint server
 (`ESLint: Restart ESLint Server`) after changing it.
 
-### The rule reads the index, never builds it
+### The build, and what a file sees while it runs
 
-Before the rule reads or parses anything it asks the index whether this workspace can
-answer right now: the file's record (`fa`), the pieces of other files a code entity
-names (`fa-peers`) and the verdicts of files the run did not revisit (`fa-out`) must
-all be present, current, and recorded by this build of the tool. When they
-> (`.turbo/md-code/file-index.jsonl`); run `pnpm index:warm` — this file is not
->architecture.yaml` — the rule reports one
-sentence on the first line,
+The build is `index/worker.ts`: the phases a worker thread runs, in order —
+`scope → extract → usage → check → page → ready`. The rule's process only spawns that
+thread and answers from the rows it leaves in the store. The store already carries
+`fa_meta.state` (`building` / `ready` / `failed`), the builder's pid and a heartbeat that
+is refreshed every `memory.chunkFiles` files, so a reader can tell a live build from one
+whose process died with the index still marked `building`.
 
-> the architecture index is not built or is out of date for this workspace; run
-> `pnpm index:warm` — this file is not checked until then
+The shared shell (`@md-code/eslint-plugin/rule`) decides what a file sees before the
+index is `ready`, and it is the same in every rule:
 
-and starts `pnpm index:warm` once in the background for the whole workspace, so the
-next pass is answered from the index. No file is walked, no project is opened, nothing
-is written. Option `warmIndex: false` keeps the message but never starts the run;
-`indexPath: false` turns the gate off with the index itself and checks the file in a
-project of its own closure, as the command line does without an index.
+- **A build is running (`building`)** — the file is reported with the shell's `indexBuilding`
+  notice (with the build's progress when there is any) and is not checked yet. When the
+  process is the ESLint CLI the shared `ensure` may wait for the stored build; an editor
+  never blocks, so the file is answered as soon as the build is `ready` and the row exists.
+- **A build failed (`failed`)** — the file is reported with `indexBuildFailed` naming the
+  reason the store kept (`fa_meta.message`; `message` is cleared on the next success).
+- **Ready** — the file's verdicts are read from the store: a CLI run reports the rows the
+  build wrote (`findingsFor`), an editor runs the same loop over the buffer on screen
+  (`findingsLive`), so an editor and a batch lint read the same answer.
 
-### Warming the index
+There is no script to run and no CLI: `eslint .` is the command, and the first lint of a
+workspace builds the index in the worker thread while later runs only parse the files the
+manifest calls new or stale.
 
-`pnpm index:warm` (repo root) runs `scripts/index-warm.mjs`: it reads the rule options from
-the shared config package — the same wiring the editor loads — so the warm run
-asks for the same sections, with the same fingerprints, that the editor later reads.
-It writes `.turbo/md-code/file-index.jsonl`,
-logs to `.turbo/md-code/index-warm.log`, and takes a lock
-(`.turbo/md-code/index-warm.<label>.<hash>.lock`, 30 min TTL) so concurrent editors and
-CI cannot run it twice. `node scripts/index-warm.mjs --root <dir> --verbose` does the
-same for one root.
-
-There is no `cache` option — the index *is* the cache, and every section it holds is a
-pure function of the file's content and the architecture.
+The one place the build holds a live project is `restoreTemplates` — it re-opens a project
+of the ONE file under judgment to read its css template node back by the position its fact
+kept, and that project dies with the file's checks (`openOwnSyntax`). The corpus is never
+held: the entity index the checks answer about other files from is folded from the stored
+rows (`indexFromRows` / `adoptIndex` in `code-entities/project.ts`), not parsed.
 
 ## Outputs
 
-| Flag | File | Default |
+| What | File | Default |
 | --- | --- | --- |
-| `--out <path>` | Markdown text report | none — the report goes to stdout |
-| `--overview [path]` | self-contained HTML page | `architecture-overview.html`, resolved against the repo root |
-| — | HTML overview from the ESLint rule | `exportPath`, off by default; a path turns it on, `false` keeps it off |
+| HTML overview | `overviewPath`, written by the rule on every run (warm or cold) | `false` — off; a path turns it on |
+| SQLite index (the workspace state) | `node_modules/.cache/md-code/index.sqlite` (shared store; `indexPath` names the folder, `indexFile` the table family) | always on — it is the cache, not an output you configure |
 
-`--check` turns either CLI run into a CI gate: the same findings, exit code 1 when
-there is at least one.
-
-The Markdown report is `renderReport`:
-
-```
-# follow-architecture report
-Generated against `<repoRoot>`.
-## Orphan files          (only when there are some)
-## Rules                 (each declared rule, rewritten as plain conditions)
-## Findings              (grouped by heading)
-#### `<what>` — `<file>:<line>`
-<message>
-**Fix** — N option(s):
-- <repair>
----
-## Not read (N)          (only when files were skipped, with the reason)
-```
-
-There is no catalog file: the package produces a report, not a record set, so
-`exportPath` is the only output path a rule can name. The shared index is written by
-the CLI and by `pnpm index:warm` only, and is a cache — never an input you are
-expected to edit.
+The rule prints its findings as ESLint diagnostics; there is no separate text report
+and no catalog file — the package produces findings and the page, not a record set, so
+`overviewPath` is the only output path a rule can name. The shared index is written by
+the rule's build itself and is a cache — never an input you are expected to edit.
 
 ## Limitations and known debt
-.** Every repair is prose; moves are described, never applied. How loud
-  a finding is, is the ESLint config's choice for the rule — `error` or `warn` is an ESLint `error` and every
-  repair is prose; moves are described, never applied.
-- **The rule writes one file.** `exportPath` HTML only, rewritten when the set of
-  findings changes (debounced during the run, once at exit). It never writes Markdown
-  and never touches a source file.
-- **Only the CLI and `pnpm index:warm` build the index.** The rule reports the cold
-  sentence and, once per workspace, starts `pnpm index:warm` in the background. Where
-  the root script does not exist (a published install outside a monorepo) the request
-  fails quietly and the file stays unchecked until the CLI runs.
+
+- **Every repair is prose; moves are described, never applied. How loud a finding
+  is, is the ESLint config's choice for the rule — `error` or `warn`.**
+- **The rule writes one file.** `overviewPath` HTML only, written once at the end of each
+  build. It never writes Markdown and never touches a source file.
+- **The rule reads the shared store; there is no separate build script.** The first
+  lint of a workspace builds the index in a worker thread (state `building`), and the
+  file on screen is judged live while it runs. The cold-state sentence on the first
+  line of every file disappears once the build is `ready`.
 - **The index is per-file and content-keyed.** The architecture's own fingerprint is
-  part of every section, so editing the YAML invalidates the facts wholesale — but a
-  running editor is not watching the file; restart the ESLint server.
+  part of the build's identity, so editing the YAML or changing a fingerprinted option
+  (`config`, `similarity`, `barrelDepth`, `tsconfig`, the file count) calls every
+  manifest row stale once — but a running editor is not watching the file; restart the
+  ESLint server.
 - **`references` counts names in the text.** Two same-named declarations are
   indistinguishable, and a use reached through an import the run cannot resolve still
   counts. A rule that must be exact about binding cannot be written against it.
-- **A run without an index re-reads and re-parses every file every time** (`--index off`,
-  and the editor without an index). It no longer dies of memory — a file is checked in a
-  project of its own closure — but it is minutes on a monorepo this size, against seconds
-  with a warm index. The index is not an optimisation to skip casually.
-- **`dist/main.js` has no entry guard.** `node dist/main.js` exits 0 silently; the
-  executable entry is `dist/bin/follow-architecture.js`.
-- **The overview's dev fallback needs esbuild.** When the prebuilt bundle is missing the
-  page is compiled on the fly and cached in `os.tmpdir()`; only that path resolves the
-  bundler.
-- **No catalogs, no `--check` staleness gate for anything but the index.** Findings are
+- **A workspace with no index is read from scratch on the first pass.** The index is
+  not an optimisation to skip casually: the first build of a 20 000-file monorepo is
+  minutes, not seconds, and every run after it is the cheap one.
+- **The overview's dev fallback needs esbuild.** When the prebuilt bundle is missing
+  the page is compiled on the fly and cached in `os.tmpdir()`; only that path resolves
+  the bundler.
+- **No catalogs, no staleness gate for anything but the index.** Findings are
   compared, not a record set, so there is nothing else to regenerate.
 
 ## Scripts
 
-Package scripts (`pnpm <script>`; each runs in the
-package folder):
+Package scripts (`pnpm <script>`; each runs in the package folder):
 
 | Script | Runs |
 | --- | --- |
@@ -1573,7 +1446,6 @@ package folder):
 | `lint` | `eslint .` |
 | `format` | Prettier `--write` over `**/*.{ts,tsx,js,jsx,css,json}` |
 | `format:check` | the same globs with `--check` |
-| `overview` | `node dist/bin/follow-architecture.js --overview architecture-overview.html` (needs an `architecture.yaml` in the current folder) |
 | `prepublishOnly` | `build` → `vitest run --no-file-parallelism` |
 
 Repo-root commands:
@@ -1585,30 +1457,13 @@ Repo-root commands:
 | `pnpm lint` | `eslint` at the root: `eslint.config.cjs` decides the scope (`files`/`ignores`) and every tool option; every product writes its `reports/*-overview.html` in the same run |
 | `pnpm typecheck` | `turbo run typecheck` |
 | `pnpm format:check` | Prettier `--check` over `packages/**/*.{ts,tsx,js,jsx,css,json}` |
-| `pnpm index:warm` | `node scripts/index-warm.mjs` — writes the workspace index (log: `.turbo/md-code/index-warm.log`) |
 
-To run the CLI against a real architecture file, point `--config` at it:
-
-```sh
-node dist/bin/follow-architecture.js --config architecture.yaml --overview architecture-overview.html
-```
-
-## Tests
-
-```sh
-pnpm test   # vitest run
-pnpm test:packages                                # every package's suite
-```
-
-The suite is the engine's contract: the filter operators, the config errors, the tree,
-the facets and the report. `tests/readme.test.ts` holds this document against the built
-`dist/`: every `--flag` the CLI accepts, every rule option the schema accepts, every
-command example it can run, every `@md-code/*` subpath it names, and the Install table
-against `package.json`.
+There is no separate command that builds this package's index: building it is the
+first lint run (see [Index](#index)).
 
 ## Version
 
-`0.3.6` — package `follow-architecture`, Apache-2.0, Node `>=18`, ESLint peer `>=8.40.0`. Source: https://github.com/DrBoria/follow-architecture.
+`0.3.7` — package `follow-architecture`, Apache-2.0, Node `>=18`, ESLint peer `>=9.30.0`. Source: https://github.com/DrBoria/follow-architecture.
 
 ## License
 
@@ -1616,21 +1471,30 @@ against `package.json`.
 
 ## Recent changes
 
+- The package is **an ESLint rule, not a rule + CLI**: the `bin/` entry, the command
+  line, `--overview`, `--check` and the report generator are gone. Everything the
+  CLI printed is an ESLint diagnostic; the only file a run writes is the HTML
+  overview at `overviewPath` (off by default). The `dist/bin`, `main.js` and the
+  repo-root `scripts/` that drove them are deleted.
 - The option contract lives in `config/defaults.ts` and is the sibling rules' contract:
-  one `DEFAULTS` object, the JSON schema (`PROPERTIES`) right beside it, `SCHEMA` and
-  `withDefaults`. The rule declares `schema: [SCHEMA]` and `defaultOptions: [DEFAULTS]`,
-  the same way `utils-`, `component-` and `entities-uniqueness` do; there is no separate
-  option seam and no bare-string shorthand. The numbers the rest of the package reads
-  (`chunk`, `memoryBudget`, `similarity`, `exts`, `barrelDepth`, the architecture file
-  name) come from that same object — one home, no second literal.
-- The package's config code is one folder: `config/defaults.ts` (the contract),
-  `config/rule.ts` (the ESLint rule), `config/state.ts` (per-repo state),
-  `config/report.ts` (findings accumulation), `config/project.ts` (the ts-morph project)
-  and `config/index.ts` (the plugin). `./config` still resolves; `./config-options` now
-  maps to the contract module.
-- The dead `WHOLE_PROJECT_LIMIT` (2 500 files) is gone: no run ever chose a mode by file
-  count — the extraction always reads the zone in chunks, and the whole-repo project is
-  opened when `references` is asked.
-- `exportPath` is **off by default**: a run writes findings as ESLint messages only.
-  Name a path to write the HTML overview (`exportPath: "reports/architecture-overview.html"`
-  or `configs.with({ overview: "..." })`).
+  one `DEFAULTS` object, the JSON schema derived from it by the shared `schemaFor`
+  (`@md-code/eslint-plugin/options`), one `optionsOf` that merges the defaults under what
+  the config says. `SCHEMA` and `DEFAULTS` are two views of the same list, so an option
+  cannot be documented and then rejected by the schema. There is no recommended-config or
+  precomposed-config helper: the plugin exports `plugin` and `rules` and the rule's
+  options are the object a consumer writes in its ESLint config.
+- The option surface is the rule's own: `config`, `configs`, `similarity`,
+  `barrelDepth`, `tsconfig`, `aliases`, `overviewPath`, `indexPath`, `indexFile`,
+  `bundleFile`, `progress`, `memory`. There is no extension list, no folder list and no
+  glob list — which files the rule answers is ESLint's decision (`files`/`ignores`),
+  and the rule never walks the disk itself.
+- The flat root `.ts` files moved into their domain folders: `normalize/`
+  (`facts.ts`, `record.ts`, `release-file.ts`), `checks/` (`index.ts`, `entities.ts`,
+  `record.ts`, `piece-forms.ts`, `unclassified.ts`), `usage/` (`answers.ts`,
+  `index.ts`, `scan.ts`). There is no `tests/` directory and no disk-walk code.
+- The build reads the repo in import-graph groups and never opens a whole-repo project:
+  the entity index the checks answer about other files from is folded from the stored
+  rows (`indexFromRows` / `adoptIndex`), and the usage answers come from the occurrence
+  index (`ensureUsageIndex` / `usageFromIndex`), not from a project over the corpus.
+- `overviewPath` is **off by default**: a run reports findings as ESLint messages only.
+  Name a path to write the HTML overview (`overviewPath: "reports/architecture-overview.html"`).

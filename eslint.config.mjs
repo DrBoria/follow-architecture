@@ -17,16 +17,18 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // whole workspace, from the repository's own `eslint.config.cjs` (`pnpm lint`) —
 // this package included.
 const SOURCES = [
-	"*.ts",
-	"bin/**/*.ts",
 	"code-entities/**/*.ts",
 	"config/**/*.ts",
 	"css/**/*.ts",
 	"entities/**/*.ts",
 	"frameworks/**/*.ts",
+	"index/**/*.ts",
 	"nodes/**/*.ts",
 	"rules/**/*.ts",
 	"utils/**/*.ts",
+	"normalize/**/*.ts",
+	"checks/**/*.ts",
+	"usage/**/*.ts",
 	"report/**/*.ts",
 	"report/user-report/src/**/*.{ts,tsx}",
 ];
@@ -83,9 +85,9 @@ export default [
 		},
 	},
 	{
-		// The CLI and the notices channel are the tool's own voice: printing IS
-		// their job. Everywhere else `no-console` stays absolute.
-		files: ["bin/**/*.ts", "main.ts", "report/notices.ts", "report/cli-report.ts"],
+		// The notices channel is the tool's own voice: printing IS its job.
+		// Everywhere else `no-console` stays absolute.
+		files: ["report/notices.ts", "report/cli-report.ts"],
 		rules: { "no-console": "off" },
 	},
 ];

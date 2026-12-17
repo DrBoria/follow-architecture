@@ -14,7 +14,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { Project, SourceFile } from "ts-morph";
-import { loadSourceFile, collectCandidates, collectFileFacts, importNameModules } from "../entities/ast";
+import { collectCandidates, collectFileFacts, importNameModules } from "../entities/ast";
 import { attachToCandidates as attachCssFacts } from "../css";
 import { classifyValue } from "../css/value/values";
 import { enrich as attachFrameworkFacts } from "../frameworks";
@@ -83,7 +83,12 @@ const absOf = (file: WalkFile): string =>
 const walkFile = (file: WalkFile): WalkedFile => {
 	const abs = absOf(file);
 	const text = file.text ?? fs.readFileSync(abs, "utf8");
-	const sf = file.sf ?? loadSourceFile(file.project, abs, text);
+	// The caller holds the file's syntax (the worker's `SourceFile`); the walk reads
+	// it, never loads it from a Project of its own.
+	const sf = file.sf;
+	if (sf === undefined) {
+		throw new Error(`follow-architecture: walkFile over ${abs} was called without the file's SourceFile`);
+	}
 	const repoRoot = file.arch.repoRoot ?? file.repoRoot;
 	const importMap = importNameModules(sf, file.repoRoot, file.aliases, file.repoFiles);
 	const candidates = collectCandidates(sf, importMap, file.rel, file.repoRoot, { usage: file.usage ?? false });
@@ -92,7 +97,6 @@ const walkFile = (file: WalkFile): WalkedFile => {
 			rel: file.rel,
 			project: file.project,
 			repoRoot,
-			aliases: file.aliases,
 			repoFiles: file.repoFiles,
 			cache: (file.arch.depthCache ??= { memo: new Map(), files: new Map() }),
 		});

@@ -4,7 +4,7 @@
 // flags) — never in `architecture.yaml`. The architecture says what the code may
 // be; the rule says where its own inputs live:
 //
-//   "md-code/follow-architecture": ["error", { configs: { tailwind: "…" } }]
+//   "md-code-arch/follow-architecture": ["error", { configs: { tailwind: "…" } }]
 //
 // Two answers are the caller's business, not the rule's:
 //   missing — the key was declared and the file is not there

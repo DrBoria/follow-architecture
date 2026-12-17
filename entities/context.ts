@@ -10,7 +10,6 @@ import type { Project, SourceFile } from "ts-morph";
 import type { Arch } from "./architecture";
 import type { FileFacts } from "./facts";
 import type { Facts } from "./kinds";
-import type { ResolveContext } from "@md-code/follow-architecture/utils/imports";
 import type { ObjectLiteral } from "@md-code/follow-architecture/css/value/scope";
 
 type FileContext = {
@@ -36,9 +35,13 @@ type FileContext = {
 	objectsFor?: (slugs: readonly string[]) => ObjectLiteral[];
 };
 
-// What a per-file scan needs from the run: the resolver's own view of the repo
-// (root, aliases, file list — ONE description, `utils/imports`) plus the parsed
-// project. Depth and similarity walks take this view.
-type ScanContext = ResolveContext & { project: Project };
+// What a per-file scan needs from the run: the repo view — the root and the
+// file list of ONE description, the SAME fields `entities/ast/resolve.ts` and
+// `entities/ast/file-facts.ts` take — plus the parsed project. An alias is not
+// part of this view: the graph resolves every import under the aliases it was
+// opened with, so a scan carries no map of its own. Depth and similarity walks
+// take this view.
+type ScanContext = { project: Project } & { repoRoot: string; repoFiles?: readonly string[] };
 
 export type { FileContext, ScanContext };
+

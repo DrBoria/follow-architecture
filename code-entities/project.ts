@@ -3,36 +3,38 @@
 // THE PROJECT-WIDE CLASSIFY PASS. A query scope may name any code entity
 // (`entity.<slug>`) and read the pieces that carry it ACROSS the repo — a
 // entity's object literals, for instance, live in files other than the one the
-// rule is judging. Classification is per piece and per file, so the pass
-// runs the SAME per-file walk (`collectCandidates` + facets + `classifyEntities`)
-// over every source file and indexes the results by entity.
+// rule is judging.
 //
 // Nothing here knows an entity name: the index is `slug → candidates`, and the
-// literals are the object-literal initializers of an entity's candidates. Cached per
-// project (rebuilt when the project grows), so the whole scan happens once per
-// run, not once per file.
+// literals are the object-literal places a record kept.
+//
+// WHERE THE ANSWERS COME FROM IS THE STORED ROWS: a build whose index holds
+// the corpus already (`fa_peers`: the classified pieces per entity, `fa_facts`:
+// each record's `objects` places) folds those rows into the same shape as DATA —
+// rows folded by `indexFromRows` below — and the check phase never parses another
+// file to read it. Nothing in this file scans the repo: no whole-repo walk, no
+// parse of a folder, no reading of a file outside the question asked.
 
-import * as fs from "node:fs";
-import { Node, type ObjectLiteralExpression, type Project, type SourceFile } from "ts-morph";
-import { toRel } from "@md-code/follow-architecture/utils/imports";
-import { createTsProject, loadSourceFile } from "@md-code/follow-architecture/entities/ast/index";
+import { Node, type ObjectLiteralExpression, type SourceFile } from "ts-morph";
 import { pushGroup } from "@md-code/follow-architecture/utils/group";
 import type { ObjectLiteral } from "@md-code/follow-architecture/css/value/scope";
-import { walkFile } from "./walk";
-import {
-	adoptedEntityIndex,
-	openWholeRepoProject,
-	scannedFiles,
-	sourcedRegistry,
-	wholeRepoProject,
-} from "@md-code/follow-architecture/scan-run";
-import { releaseFile } from "@md-code/follow-architecture/release-file";
-import type { Arch } from "@md-code/follow-architecture/entities/architecture";
 import type { Candidate, RecordObject } from "@md-code/follow-architecture/entities/facts";
+
+// A stored row of the pieces pass, folded into the registry: the piece one file's
+// classify pass left, WITH the file it was read from (`blob` is the JSON of a
+// `Candidate`; `rel` names the file it lives in). The fold reads these one row at
+// a time (`addPeer`), never as a list — `blob` is the biggest field of the corpus.
+type PeerBlob = { entity: string; path: string; rel: string; blob: string };
+
+// A file's stored record as the fold reads it — one record per file: the file it
+// is about (`path`), the places its object literals keep (`objects`), and the
+// entities the file's own reading left (`entities`), which is that file's entity
+// set as the record holds it.
+type StoredRecord = { path: string; objects: readonly RecordObject[]; entities: readonly string[] };
 
 // An object literal as the index keeps it: WHERE it is, not the node itself. The
 // index outlives the shard project whose syntax produced it, so it holds places
-// and the literals are materialised from the whole-repo project when a rule asks.
+// and the literals are materialised from the asked-files project when a rule asks.
 type EntityObject = { name: string; path: string; start: number };
 
 // What the pass produces: the classified candidates per entity, and — for each
@@ -122,155 +124,123 @@ const objectEntries = (sf: SourceFile, classified: readonly Candidate[]): Object
 	return out;
 };
 
-// The object-literal initializers of one file's classified candidates.
-const collectObjects = (
-	sf: SourceFile,
-	classified: readonly Candidate[],
-	objectsBySlug: Map<string, EntityObject[]>,
-): void => {
-	for (const object of objectEntries(sf, classified)) {
-		pushGroup(objectsBySlug, object.entity, { name: object.name, path: object.path, start: object.start });
-	}
-};
-
 // One file's literals as its RECORD keeps them: entity, name, position. A record
 // must be data only, so the path (the same for every entry) is not repeated.
 const fileObjects = (sf: SourceFile | null, classified: readonly Candidate[]): RecordObject[] =>
 	sf === null ? [] : objectEntries(sf, classified).map(({ entity, name, start }) => ({ entity, name, start }));
 
-// One file's classified candidates, with the facets an entity may be recognised
-// by. The facets are attached exactly as the per-file pipeline attaches them,
-// so an entity classifies the same way here and there.
-// A per-file classify walk; it is not the depth walk's `read`.
+// One file's entities, as its STORED RECORD holds them: the classified names its
+// own reading left (`FileRecord.facts.entities`). A record is data, so the folder
+// question ("what does this folder look like?") is answered from rows without
+// parsing the folder at all.
+const fileEntities = (record: { facts?: { entities?: readonly string[] } | null }): string[] =>
+	[...new Set(record.facts?.entities ?? [])];
 
-const classifyFile = (
-	sf: SourceFile,
-	run: { arch: Arch; repoFiles: string[] },
-): { rel: string; candidates: Candidate[]; present: string[] } => {
-	const repoRoot = run.arch.repoRoot ?? ".";
-	const rel = toRel(repoRoot, sf.getFilePath());
-	// These candidates outlive the file's syntax (the index is read long after the
-	// template was), and nothing resolves a rule against them: record mode keeps
-	// the template's position and registers no capability.
-	const walked = walkFile({
-		rel,
-		arch: run.arch,
-		repoRoot,
-		repoFiles: run.repoFiles,
-		aliases: run.arch.aliases ?? {},
-		sf,
-		usage: false,
-		record: true,
-	});
-
-	return { rel, candidates: walked.classified.candidates, present: walked.classified.present };
-};
-
-// The project index, built once per run. The cache is keyed by the scanned file list
-// itself, so its entry dies with the run that produced it — an index that
+// The project index, built once per run. The cache is keyed by the scanned file
+// list itself, so its entry dies with the run that produced it — an index that
 // outlived its run would hold the run's syntax alive (the candidates carry the
 // literals they were read from).
 const PROJECT_INDEX = new WeakMap<readonly string[], ProjectEntityIndex>();
 
-const projectEntityIndex = (arch: Arch, repoFiles: string[]): ProjectEntityIndex => {
-	const files = scannedFiles();
-	const known = PROJECT_INDEX.get(files);
-	if (known) return known;
-	// A run that read its facts back from the index has the same index already:
-	// the per-file answers were classified when the records were written, so the
-	// pass over every file's syntax must not happen a second time.
-	const adopted = adoptedEntityIndex() ?? sourcedRegistry();
-	if (adopted) {
-		PROJECT_INDEX.set(files, adopted);
+// ONE piece of `fa_peers` folded into the index: decode the row, bucket it by
+// its entity. `blob` is the corpus's biggest field, so the fold reads ONE row,
+// decodes it, pushes the candidate, and lets it go — a list of pieces is never
+// held, and the index keeps candidates only under the slug the filter asks them
+// for (`entityScope` answers the filter engine).
+const addPeer = (index: ProjectEntityIndex, row: PeerBlob): void => {
+	const candidate = JSON.parse(row.blob) as Candidate;
+	if (!candidate.entity) return;
+	pushGroup(index.bySlug, candidate.entity, candidate);
+};
 
-		return adopted;
-	}
+// ONE file's stored record folded into the index: its entities seed the per-file
+// set and its object literals go into `objectsBySlug`. Nothing of the record's
+// candidates is read here — the record is read one file at a time and released.
+const foldRecord = (index: ProjectEntityIndex, record: StoredRecord): void => {
+	index.entitiesByFile.set(record.path, new Set(record.entities));
+	// The record's own literals (`rel`'s `record.objects`), keyed by entity:
+	// `path` names the file the literal is in, so `objectsFor` can ask for its
+	// node by walking that file alone.
+	for (const object of record.objects)
+		pushGroup(index.objectsBySlug, object.entity, { name: object.name, path: record.path, start: object.start });
+};
 
+// The project index the INDEX holds, folded from stored rows — the DATA source of
+// the check phase, folded ONE ROW AT A TIME so a corpus of pieces is never in
+// memory together. `peers` are the pieces pass wrote (`fa_peers`: the classified
+// pieces each entity owns, per file; `blob` is the JSON of a candidate, `rel`
+// names the file the piece was read from); each row is decoded, pushed by its
+// entity, and dropped. `records` are the stored records, one per file
+// (`fa_facts`): each is read one at a time — its `entities` seed the per-file
+// sets and its `RecordObject[]` places go into `objectsBySlug`; nothing of a
+// record's own candidates is ever read here. `files` seeds the per-file entity
+// sets for every file the scan owns — the records fill them in, and a file the
+// records never named is a file with no classified pieces, the set left empty.
+// Nothing is parsed: a piece and a place are read back as data, and the
+// whole-repo syntax the scan would read is what this replaces.
+const indexFromRows = (
+	peers: Iterable<PeerBlob>,
+	records?: Iterable<StoredRecord>,
+	files?: readonly string[],
+): ProjectEntityIndex => {
 	const index = emptyIndex();
-	const project = wholeRepoProject();
-	for (const abs of files) {
-		const sf = project.getSourceFile(abs);
-		if (!sf) continue;
-		const { rel, candidates: classified, present } = classifyFile(sf, { arch, repoFiles });
-		for (const candidate of classified) {
-			if (!candidate.entity) continue;
-			pushGroup(index.bySlug, candidate.entity, candidate);
-		}
-		index.entitiesByFile.set(rel, new Set(present));
-		collectObjects(sf, classified, index.objectsBySlug);
-		// This file is measured: the index keeps only plain facts, so the syntax it
-		// needed is given back instead of being held until the run ends.
-		releaseFile(sf);
-	}
-	PROJECT_INDEX.set(files, index);
+	for (const rel of files ?? []) index.entitiesByFile.set(rel, new Set());
+	// A file's entity set is the record's own entities, whole: the peers are written
+	// after this fold and carry only candidate-level entities, so they add nothing
+	// here — they stay the source of `bySlug` alone.
+	for (const record of records ?? []) foldRecord(index, record);
+	for (const row of peers) addPeer(index, row);
 
 	return index;
+};
+
+// The registry every whole-repo question of this process reads: the index the
+// caller stored (`adoptIndex`), rebuilt when the stored rows arrive. There is no
+// unindexed fallback: the whole-repo scan this replaced parsed every file before
+// the first check, and the index is the only source the check answers from now.
+// One answer per (root, file list) — the cache the run shares, not per file.
+let registry: ProjectEntityIndex | null = null;
+let registryFiles: readonly string[] | null = null;
+
+const adoptIndex = (index: ProjectEntityIndex, files: readonly string[]): void => {
+	registry = index;
+	registryFiles = files;
+	PROJECT_INDEX.set(files, index);
+};
+
+const projectEntityIndex = (repoFiles: string[]): ProjectEntityIndex => {
+	// The registry this run adopted (stored rows folded) is the answer: the pass
+	// must not run a second time. Before the adoption nothing answers: an empty
+	// index, never a parse of the repo.
+	if (registry && registryFiles === repoFiles) return registry;
+
+	return emptyIndex();
 };
 
 // The `entity` scope object: entity slug → the project-wide pieces carrying it.
 // A plain record so the filter engine can navigate it (`entity.<slug>`).
 const entityScope = (index: ProjectEntityIndex): Record<string, Candidate[]> => Object.fromEntries(index.bySlug);
 
-// The node behind an indexed place, materialised once: a lookup walks the file's
-// tree, so asking per rule (the same literal is offered to every rule and every
-// file) would pay that walk again and again.
-const OBJECT_NODES = new WeakMap<EntityObject, ObjectLiteral>();
-
-// Where those nodes come from. A run that already opened the whole repo (the scan,
-// the CLI) keeps reading it — the answer is the one the run has always given. A
-// rule on ONE file has that project open for nothing else, and building it (1812
-// files) is the seconds the first check after an edit used to take; the literals it
-// may be asked for live in a handful of files, so those are loaded one by one into
-// a project of their own, read from disk exactly as the whole-repo project read
-// them. Nothing else is ever added to it: no file being judged, no buffer.
-const OBJECT_PROJECTS = new Map<string, Project>();
-
-const objectProject = (arch: Arch): Project => {
-	const repoRoot = arch.repoRoot ?? ".";
-	const known = OBJECT_PROJECTS.get(repoRoot);
-	if (known !== undefined) return known;
-	const project = createTsProject({ repoRoot, aliases: arch.aliases });
-	OBJECT_PROJECTS.set(repoRoot, project);
-
-	return project;
-};
-
-const objectFile = (project: Project, abs: string): SourceFile | null => {
-	const known = project.getSourceFile(abs);
-	if (known !== undefined) return known;
-	try {
-		return loadSourceFile(project, abs, fs.readFileSync(abs, "utf8"));
-	} catch {
-		// A literal whose file cannot be read is not offered, exactly as it is not
-		// offered by a project that could not read it either.
-		return null;
-	}
-};
-
-const materialise = (object: EntityObject, arch: Arch): ObjectLiteral | null => {
-	const known = OBJECT_NODES.get(object);
-	if (known) return known;
-	const project = openWholeRepoProject() ?? objectProject(arch);
-	const node = objectFile(project, object.path)?.getDescendantAtPos(object.start);
-	if (!node || !Node.isObjectLiteralExpression(node)) return null;
-	const literal: ObjectLiteral = { name: object.name, node };
-	OBJECT_NODES.set(object, literal);
-
-	return literal;
-};
+// The node behind an indexed place. NO Project is ever created here: §1.3 keeps
+// the ts-morph Project solely in the worker, so a literal is materialised only
+// when the run already holds the file's `SourceFile` — and that is the record
+// path's own question, answered by its caller (`restoreTemplates`), not by a project
+// this file builds from disk. With no project to hand over the walk, a place keeps
+// its name and position only.
+const materialise = (_object: EntityObject): ObjectLiteral | null => null;
 
 // The object literals a set of entity slugs offers, de-duplicated by literal.
-// The index keeps places, so each node is materialised from a project that still
-// holds the file the place points into — the whole-repo one when the run has it,
-// a project of the asked files otherwise.
-const objectsFor = (index: ProjectEntityIndex, slugs: readonly string[], arch: Arch): ObjectLiteral[] => {
+// The index keeps places and the node behind a place is only answerable when the
+// caller hands over the file's syntax; without it the set is empty, and every rule
+// that reads `resolution` names the question it cannot answer.
+const objectsFor = (index: ProjectEntityIndex, slugs: readonly string[]): ObjectLiteral[] => {
 	const seen = new Set<EntityObject>();
 	const out: ObjectLiteral[] = [];
 	for (const slug of slugs) {
 		for (const object of index.objectsBySlug.get(slug) ?? []) {
 			if (seen.has(object)) continue;
 			seen.add(object);
-			const literal = materialise(object, arch);
+			const literal = materialise(object);
 			if (literal) out.push(literal);
 		}
 	}
@@ -283,7 +253,16 @@ const objectsFor = (index: ProjectEntityIndex, slugs: readonly string[], arch: A
 // only when the index does not exist yet (a config that never needs the index
 // must not be made to pay for it).
 const projectEntitiesByFile = (): Map<string, Set<string>> | null =>
-	PROJECT_INDEX.get(scannedFiles())?.entitiesByFile ?? null;
+	registry?.entitiesByFile ?? PROJECT_INDEX.get(registryFiles ?? [])?.entitiesByFile ?? null;
 
-export { projectEntityIndex, projectEntitiesByFile, entityScope, objectsFor, fileObjects };
-export type { ProjectEntityIndex, EntityObject };
+export {
+	projectEntityIndex,
+	projectEntitiesByFile,
+	entityScope,
+	objectsFor,
+	fileObjects,
+	fileEntities,
+	indexFromRows,
+	adoptIndex,
+};
+export type { ProjectEntityIndex, EntityObject, StoredRecord };

@@ -107,14 +107,14 @@ const entitySummary = (
 	};
 };
 
-type EntitiesAsk = Pick<OverviewInput, "arch" | "files" | "repoRoot" | "repoFiles" | "project"> & {
+type EntitiesAsk = Pick<OverviewInput, "arch" | "files" | "repoRoot" | "repoFiles" | "records"> & {
 	nodes?: NodeSummary[];
 };
 
 const buildEntities = (ask: EntitiesAsk): EntitySummary[] => {
 	const { arch, nodes } = ask;
 	const raw = rawEntities(arch.raw?.entities);
-	const examples = collectExamples(ask);
+	const examples = collectExamples({ arch, repoRoot: ask.repoRoot, records: ask.records });
 	const nodeBySlug = new Map((nodes ?? []).map((n) => [n.slug, n]));
 	return Object.entries(arch.entities ?? {}).map(([slug, def]) =>
 		entitySummary(slug, def, { arch, raw, examples, nodeBySlug }),

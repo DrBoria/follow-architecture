@@ -12,7 +12,7 @@ import { type SourceFile, type TypeChecker, type Symbol as MorphSymbol, type Typ
 import { isImportDecl } from "./tree";
 import { notice } from "@md-code/follow-architecture/report/notices";
 import { readOrFallback } from "@md-code/follow-architecture/utils/try-read";
-import { resolveImport } from "@md-code/follow-architecture/utils/imports";
+import { importFileOf } from "./import-target";
 import type { LooseNode } from "./loose";
 
 // The declaration the checker followed a type to: its kind, the repo-relative
@@ -333,13 +333,17 @@ const declaredFileOfExpr = (
 const importNameModules = (
 	sf: SourceFile,
 	repoRoot: string,
-	aliases?: Record<string, string>,
+	aliases: undefined | Record<string, string>,
 	repoFiles?: readonly string[],
 ): Map<string, string> => {
+	// Aliases are the graph's to answer: they reach it through the worker (which
+	// merges the architecture's `aliases` into the graph it opens), so this walk
+	// forwards the scanned set and the map falls back to the specifier as written.
+	void aliases;
 	const map = new Map<string, string>();
 	for (const imp of sf.getImportDeclarations()) {
 		const source = imp.getModuleSpecifierValue();
-		const resolved = resolveImport(sf, source, { repoRoot, aliases, repoFiles }) ?? source ?? null;
+		const resolved = importFileOf(sf, source, { repoRoot, repoFiles }) ?? source ?? null;
 		const def = imp.getDefaultImport();
 		if (def) map.set(def.getText(), resolved);
 		// Key by the LOCAL binding: for `import { b as c }` that is `c`, not `b`

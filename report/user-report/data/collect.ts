@@ -17,10 +17,12 @@ import type { OverviewInput } from "@md-code/follow-architecture/entities/overvi
 import type { OverviewData } from "@md-code/follow-architecture/entities/overview/data";
 
 const collectOverviewData = (input: OverviewInput): OverviewData => {
-	const { arch, findings, orphans, files, repoFiles, repoRoot, architecturePath, project, generatedAt } = input;
+	const { arch, findings, orphans, files, repoFiles, repoRoot, architecturePath, generatedAt } = input;
 	const { nodes } = buildNodes({ arch, files, repoRoot });
 	const enriched = enrichFindings({ findings, arch, nodes });
-	const entities = buildEntities({ arch, files, repoRoot, repoFiles, project, nodes });
+	// The examples read from the STORED rows the run collected (data), not from a
+	// live walk of the repo.
+	const entities = buildEntities({ arch, files, repoRoot, repoFiles, nodes, records: input.records });
 	const rules = buildRules(arch, findings);
 	// Folder→folder arrows, derived from the entity actions. This is what the
 	// Graph screen draws and what the tree highlights.

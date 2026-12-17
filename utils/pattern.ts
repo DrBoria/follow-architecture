@@ -1,25 +1,16 @@
 import * as configError from "@md-code/follow-architecture/report/configErrors";
-import { IGNORE_DIRS, IGNORE_PATHS } from "@md-code/follow-architecture/ignore";
 import { DEFAULTS } from "../config/defaults";
 
 // Glob → regex and the naming-convention placeholder machinery shared by
 // every entity that matches file paths (nodes, rules, fileSpecs).
+//
+// Scan scope is NOT here: a folder's ignore-list is the ESLint config's scope
+// (and the rule's `ignoreDirs` / `ignoreGlobs` options), never this package's
+// business — there are no extension or ignore lists left to keep in sync.
 
-// Directories that never contain source code. The list lives in `ignore.ts`
-// because the ESLint rule skips exactly the same folders; a repo may add more
-// via `ignoreDirs`.
-const DEFAULT_IGNORE_DIRS = IGNORE_DIRS;
-// Repo-relative paths outside the contract — the repository's own scope, not the
-// tool's: empty here, and a caller adds its own via `--ignore` / `ignores`.
-const DEFAULT_IGNORE_PATHS = IGNORE_PATHS;
-// Source extensions the TOOL scans by default. Scan scope is a tool concern, not
-// architecture (the yaml must not carry it) — and it is an option, not a fact of
-// the tool's code: `--ext <ext>` / the rule's `exts` add to this list.
 // How much a folder has to look like a declared entity before a rule may offer it
 // as a destination (see nodes/similar.js). A rule option; this is the default.
 const DEFAULT_SIMILARITY = DEFAULTS.similarity;
-
-const DEFAULT_EXTS = [...DEFAULTS.exts];
 
 // Brace expansion: `{a,b,c}` → alternation of the alternatives. Nested
 // braces are not supported (no architecture needs them).
@@ -187,10 +178,7 @@ const checkRegex = (p: string, where: string): void => {
 };
 
 export {
-	DEFAULT_EXTS,
 	DEFAULT_SIMILARITY,
-	DEFAULT_IGNORE_DIRS,
-	DEFAULT_IGNORE_PATHS,
 	globToRegex,
 	conventionOf,
 	placeholderRe,

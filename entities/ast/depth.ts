@@ -17,7 +17,7 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
 
-import { loadSourceFile, importNameModules, collectCandidates } from "./index";
+import { importNameModules, collectCandidates } from "./index";
 import { enrich as attachFrameworkFacts } from "@md-code/follow-architecture/frameworks/index";
 import { notice } from "@md-code/follow-architecture/report/notices";
 import { readOrFallback } from "@md-code/follow-architecture/utils/try-read";
@@ -121,14 +121,17 @@ const candidatesIn = (rel: string, ctx: DepthWalk): Candidate[] => {
 	if (cached) return cached;
 	const read = (): Candidate[] => {
 		const abs = path.join(ctx.repoRoot, rel);
-		const text = fs.readFileSync(abs, "utf8");
-		const sf = loadSourceFile(ctx.project, abs, text);
-		const importMap = importNameModules(sf, ctx.repoRoot, ctx.aliases ?? {}, ctx.repoFiles);
+		// The walk reads a file the run's project already holds; a file the project
+		// does not hold (outside the batch, generated) has no chain — the fact is
+		// about code the tool can actually read.
+		const sf = ctx.project.getSourceFile(abs);
+		if (sf === undefined) return [];
+		const importMap = importNameModules(sf, ctx.repoRoot, undefined, ctx.repoFiles);
 		const candidates = collectCandidates(sf, importMap, rel, ctx.repoRoot, { usage: false });
 		// The facets read the same file the walk does, so a rendered component is a
 		// link here exactly as it is in the rules. The import map is handed over
 		// so a tag imported from another module names that module.
-		attachFrameworkFacts(candidates, { rel, sf, text, repoRoot: ctx.repoRoot, importMap });
+		attachFrameworkFacts(candidates, { rel, sf, text: sf.getFullText(), repoRoot: ctx.repoRoot, importMap });
 
 		return candidates;
 	};

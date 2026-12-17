@@ -6,20 +6,23 @@
 		"types": ["node"]
 	},
 	"include": [
-		"*.ts",
-		"bin/**/*.ts",
+		"index.ts",
+		"constants.ts",
 		"code-entities/**/*.ts",
 		"config/**/*.ts",
 		"css/**/*.ts",
 		"entities/**/*.ts",
 		"frameworks/**/*.ts",
-		"rules/**/*.ts",
+		"index/**/*.ts",
 		"nodes/**/*.ts",
 		"report/**/*.ts",
 		"report/**/*.tsx",
+		"rules/**/*.ts",
 		"scripts/**/*.ts",
 		"utils/**/*.ts",
-		"tests/**/*.ts",
+		"normalize/**/*.ts",
+		"checks/**/*.ts",
+		"usage/**/*.ts",
 		"vitest.config.ts"
 	],
 	"exclude": ["node_modules", "dist", "reports"]

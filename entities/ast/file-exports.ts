@@ -11,7 +11,7 @@
 import { Node, type SourceFile, type ExportDeclaration, type ExportAssignment, type BinaryExpression } from "ts-morph";
 import { startLine } from "./tree";
 import { enclosingPiece } from "./properties";
-import { resolveImport } from "@md-code/follow-architecture/utils/imports";
+import { importFileOf } from "./import-target";
 import { declaringExportFiles } from "./export-chain";
 import type { CollectOptions } from "./file-facts";
 import type { ExportFact } from "@md-code/follow-architecture/entities/facts";
@@ -52,7 +52,7 @@ const statementExport = (
 	};
 	if (exp.getModuleSpecifierValue()) {
 		entry.source = exp.getModuleSpecifierValue();
-		entry.from = resolveImport(exp.getSourceFile(), entry.source, ctx);
+		entry.from = importFileOf(exp.getSourceFile(), entry.source, ctx);
 	}
 	const ns = exp.getNamespaceExport();
 	// `export * as ns from ...` — the binding is the name after `as`, not the

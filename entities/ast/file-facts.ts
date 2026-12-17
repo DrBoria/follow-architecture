@@ -32,10 +32,10 @@ interface CollectOptions {
 }
 
 const buildFileFacts = (sf: SourceFile, options: CollectOptions): FileFacts => {
-	const { rel, repoFiles, aliases, repoRoot, candidates } = options;
+	const { rel, repoFiles, repoRoot, candidates } = options;
 	// The import map is rebuilt here because reads are a FILE fact, not a
 	// per-candidate one: a read is a property of the file's surface.
-	const importMap = importNameModules(sf, repoRoot, aliases, repoFiles);
+	const importMap = importNameModules(sf, repoRoot, undefined, repoFiles);
 	const exports = exportsOf(sf, importMap, options);
 	const imports = importsOf(sf, options);
 	const reads = readsFact(sf, importMap);
@@ -59,7 +59,7 @@ const buildFileFacts = (sf: SourceFile, options: CollectOptions): FileFacts => {
 };
 
 // The facts of a file are the same every time it is read in a run: the source is
-// parsed once, `repoFiles`/`aliases`/`repoRoot` describe the SAME repo. A run
+// parsed once, `repoFiles`/`repoRoot` describe the SAME repo. A run
 // reads a file's facts in several places (the linted file's pipeline and the
 // project-wide index, for instance), so they are computed once per SourceFile
 // and handed out as a shallow copy — a consumer may attach `entities` to the

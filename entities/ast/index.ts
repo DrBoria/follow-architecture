@@ -28,7 +28,7 @@ import {
 	fileDescendants,
 	releaseTree,
 } from "./tree";
-import { createTsProject, loadSourceFile, importNameModules, collectFileFacts, releaseFileFacts, repoRelative } from "./file";
+import { importNameModules, collectFileFacts, releaseFileFacts, repoRelative } from "./file";
 import { callsFact } from "./calls";
 import { returnsFact, parametersFact, nameOf, nearestFunction } from "./functions";
 import { branchesFact } from "./branches";
@@ -38,7 +38,7 @@ import { classFact } from "./classes";
 import { typeFact, isTypeNode } from "./types";
 import { enumFact, isEnumNode } from "./enums";
 import { kindOf } from "./kind";
-import { usageFromIndex } from "../../usage-index";
+import { usageFromIndex } from "../../usage/index";
 import { commentsOf, releaseComments } from "./comments";
 import type { LooseNode } from "./loose";
 import type { Candidate } from "@md-code/follow-architecture/entities/facts";
@@ -109,6 +109,10 @@ const collectCandidateFacts = (node: LooseNode, { sf, importMap, rel, repoRoot, 
 		// language says, not a verdict.
 		exported: isExported(node),
 		mutable: isMutable(node),
+		// The declaration's own kind name: a record carries no syntax, so the
+		// workflow answers a `references` fact from the occurrence index without
+		// re-reading the node.
+		kindName: node.getKindName(),
 		// ts-morph beyond the tree: who USES the name, who IMPLEMENTS the shape.
 		// Not `kind`: these are answers from the checker, not the node's shape.
 		...usageOf(node, sf, repoRoot, usage),
@@ -205,4 +209,4 @@ const releaseFile = (sf: SourceFile): void => {
 	releaseFileFacts(sf);
 };
 
-export { createTsProject, loadSourceFile, importNameModules, collectFileFacts, collectCandidates, releaseFile };
+export { importNameModules, collectFileFacts, collectCandidates, releaseFile };

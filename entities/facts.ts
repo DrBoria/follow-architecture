@@ -264,6 +264,11 @@ type Candidate = {
 	// syntax still gets the checker's answer (`fillUsage`).
 	at?: number;
 	len?: number;
+	// The declaration's own kind name (`FunctionDeclaration`, `PropertyDeclaration`,
+	// …): a record carries no syntax, and the workflow answers a `references` fact
+	// from the occurrence index — which counts a member's uses after a dot, not a
+	// value's — needs to know which kind it is without re-reading the node.
+	kindName?: string | null;
 	references?: ReferencesFact | null;
 	implementations?: number | null;
 	members?: AnyMember[];

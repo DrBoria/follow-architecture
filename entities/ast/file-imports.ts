@@ -19,7 +19,7 @@ import {
 import { SK, startLine, nodeText } from "./tree";
 import { enclosingPiece } from "./properties";
 import { heritageOf } from "./heritage";
-import { resolveImport } from "@md-code/follow-architecture/utils/imports";
+import { importFileOf } from "./import-target";
 import { declaringFiles } from "./export-chain";
 import type { ResolveCtx } from "./file-exports";
 import type { ImportFact } from "@md-code/follow-architecture/entities/facts";
@@ -40,7 +40,7 @@ const statementImport = (imp: ImportDeclaration, ctx: ResolveCtx): ImportFact =>
 	const ns = imp.getNamespaceImport();
 	if (ns) entry.namespaceName = ns.getText();
 	entry.imported = imp.getNamedImports().map((el) => el.getName());
-	entry.resolved = resolveImport(imp.getSourceFile(), source, ctx);
+	entry.resolved = importFileOf(imp.getSourceFile(), source, ctx);
 	// A named import is judged where the NAME is declared, not where the module
 	// that passes it on lives. No names (or no resolution) leaves the edge on the
 	// module file, as every relation did before.
@@ -68,7 +68,7 @@ const callImport = (call: CallExpression, ctx: ResolveCtx): ImportFact | null =>
 		line: call.getStartLineNumber(),
 		piece: enclosingPiece(call),
 	};
-	entry.resolved = resolveImport(call.getSourceFile(), entry.source ?? "", ctx);
+	entry.resolved = importFileOf(call.getSourceFile(), entry.source ?? "", ctx);
 
 	return entry;
 };
@@ -89,7 +89,7 @@ const equalsImport = (decl: ImportEqualsDeclaration, ctx: ResolveCtx): ImportFac
 		named: [],
 		line: startLine(decl),
 		piece: null,
-		resolved: source ? resolveImport(decl.getSourceFile(), source, ctx) : null,
+		resolved: source ? importFileOf(decl.getSourceFile(), source, ctx) : null,
 	};
 };
 

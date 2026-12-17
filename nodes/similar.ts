@@ -7,7 +7,8 @@
 // store model, actions, a controller. Whether the file is called `store.ts` or
 // `whatever.ts` says nothing — the ENTITY of the code does. So each declared
 // entity contributes the entities its children declare, the folder contributes the
-// entities its files actually have (classified exactly like everything else), and
+// entities its files ARE — ANSWERED FROM THE INDEX (`projectEntitiesByFile`), a
+// fold of the stored rows, so no folder is parsed here at all — and
 // the score is the share of the entity's entities that are already there.
 //
 // Only entities at or above the threshold are offered, and ALL of them are: a
@@ -15,21 +16,9 @@
 // Shapes come from the tree, the threshold from the rule option (`similarity`,
 // default 60%).
 
-import * as fs from "node:fs";
-import * as path from "node:path";
-import { notice } from "@md-code/follow-architecture/report/notices";
-
 import { DEFAULT_SIMILARITY, compilePattern } from "@md-code/follow-architecture/utils/pattern";
-import {
-	loadSourceFile,
-	importNameModules,
-	collectCandidates,
-} from "@md-code/follow-architecture/entities/ast/index";
-import { classifyEntities } from "@md-code/follow-architecture/code-entities/classify";
 import { projectEntitiesByFile } from "@md-code/follow-architecture/code-entities/project";
 import { segmentsOf } from "@md-code/follow-architecture/entities/location";
-import { readOrFallback } from "@md-code/follow-architecture/utils/try-read";
-import { reasonOf } from "@md-code/follow-architecture/utils/reason";
 import { distinctFlat } from "@md-code/follow-architecture/utils/distinct";
 import { rankedOffers } from "@md-code/follow-architecture/utils/rank";
 import { entitiesOfChild } from "./child-entities";
@@ -60,49 +49,6 @@ type SimilarCache = { files: Map<string, string[]> };
 // The scan view plus the run's per-file entity cache and the architecture the
 // files are classified against.
 type SimilarScan = ScanContext & { arch?: Arch; cache?: SimilarCache };
-
-// The entities one file's code has, parsed and classified exactly like everything
-// else. A file outside the project contributes no entities — and says why,
-// because "no entities" and "could not look" are different answers.
-const entitiesOfFile = (rel: string, ctx: SimilarScan): string[] =>
-	readOrFallback(
-		rel,
-		(file) => {
-			const abs = path.join(ctx.repoRoot, file);
-			const sf = loadSourceFile(ctx.project, abs, fs.readFileSync(abs, "utf8"));
-			const importMap = importNameModules(sf, ctx.repoRoot, ctx.aliases ?? {}, ctx.repoFiles);
-			// Which entity a piece IS is a classification question; the checker's
-			// project-wide `references` answer is not read here, so it is not asked
-			// for — this pass runs over a whole folder and would otherwise pay the
-			// heaviest fact for every file in it.
-			const candidates = collectCandidates(sf, importMap, file, ctx.repoRoot, { usage: false });
-
-			return classifyEntities(candidates, ctx.arch?.entities ?? {}, ctx.arch).present;
-		},
-		[],
-		(e) => notice(`the entities in ${rel} could not be read`, reasonOf(e)),
-	);
-
-// The entities the folder's code actually has. Parsed and classified once per file
-// per run — the folder is judged by the same facts its own findings come from.
-const entitiesInFolder = (ctx: SimilarScan, folder: string): Set<string> => {
-	const entities = new Set<string>();
-	const cache: SimilarCache = (ctx.cache ??= { files: new Map<string, string[]>() });
-	// The project-wide index already classified every file of this folder — reading
-	// its answer costs a map lookup instead of a second parse of the whole folder.
-	// A run whose index is not built yet (the first file's checks) parses, exactly
-	// as before.
-	const classified = projectEntitiesByFile();
-	for (const rel of filesIn(folder, ctx.repoFiles)) {
-		if (!cache.files.has(rel)) {
-			const known = classified?.get(rel);
-			cache.files.set(rel, known ? [...known] : entitiesOfFile(rel, ctx));
-		}
-		for (const entity of cache.files.get(rel) ?? []) entities.add(entity);
-	}
-
-	return entities;
-};
 
 // Whether this folder IS this entity — the node's path as a template, matched
 // against the concrete folder (`apps/backend/{kebab-case}` ← `apps/backend/document`).
@@ -169,7 +115,15 @@ const lookalikeOf = (
 // lookalike question to answer.
 const folderEntities = (arch: Arch, folder: string, ctx: SimilarScan | null | undefined): Set<string> | null => {
 	if (!ctx?.project || isDeclaredPath(arch, folder)) return null;
-	const present = entitiesInFolder({ ...ctx, arch }, folder);
+	// ANSWERED FROM THE INDEX: the project-wide index already classified every
+	// file (a fold of the stored rows `projectEntitiesByFile` returns). A file the
+	// classification never named is a file with no classified pieces; the folder's
+	// set is the union over its files.
+	const present = new Set<string>();
+	const classified = projectEntitiesByFile() ?? new Map<string, Set<string>>();
+	for (const rel of filesIn(folder, ctx.repoFiles)) {
+		for (const entity of classified.get(rel) ?? []) present.add(entity);
+	}
 
 	return present.size ? present : null;
 };
