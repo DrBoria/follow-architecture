@@ -4,7 +4,8 @@
 // The value model is the engine's own (`utils/field`): plain data, read through
 // the shared guards, never re-typed.
 
-import { isList, isObj, type FieldValue } from "@md-code/follow-architecture/utils/field";
+import { isList, isObj } from "@md-code/follow-architecture/report/user-report/shared/field";
+import type { FieldValue } from "@md-code/follow-architecture/report/user-report/shared/field";
 
 const isScalar = (v: FieldValue): boolean => v === null || ["string", "number", "boolean"].includes(typeof v);
 const isFlatArray = (v: FieldValue): boolean => isList(v) && v.every(isScalar);
@@ -17,7 +18,7 @@ const scalar = (v: FieldValue): string => {
 	return String(v);
 };
 
-const flow = (obj: { readonly [key: string]: FieldValue }): string =>
+const flow = (obj: Readonly<Record<string, FieldValue>>): string =>
 	`{ ${Object.entries(obj)
 		.map(([k, v]) => `${k}: ${scalar(v)}`)
 		.join(", ")} }`;

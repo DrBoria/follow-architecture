@@ -14,8 +14,8 @@ import {
 	ActionsCard,
 	ReportCard,
 } from "./entity-detail/cards";
-import type { EntitySummary, NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
-import type { AccessGraph } from "@md-code/follow-architecture/entities/overview/graph";
+import type { EntitySummary, NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { AccessGraph } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 type EntityDetailProps = {
 	entity: EntitySummary;

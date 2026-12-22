@@ -12,7 +12,7 @@ import { FindingList } from "@md-code/follow-architecture/report/user-report/src
 import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
 import { haystacksOf, filteredOf, rowsOf } from "./findings-reads";
 import type { ScreenProps } from "./contract";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // Two columns: the list and the selected finding. One column on a narrow screen.
 const Layout = styled.div`
@@ -62,7 +62,7 @@ export const FindingsScreen = ({ data, params }: ScreenProps): React.JSX.Element
 	const clearRule = (): void => navigate("findings", {});
 
 	return (
-		<Layout>
+		<Layout data-testid="findings-panel">
 			<FindingList
 				data={data}
 				rows={rows}

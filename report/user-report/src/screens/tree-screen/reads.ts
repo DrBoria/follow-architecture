@@ -4,12 +4,12 @@
 // flags and finding counts, the search matches, and the ancestor chain a URL
 // selection must open. Split from the screen so each is a named decision.
 
-import { groupBy } from "@md-code/follow-architecture/utils/group";
-import { countBy } from "@md-code/follow-architecture/utils/count";
+import { groupBy } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+import { countBy } from "@md-code/follow-architecture/report/user-report/shared/helpers";
 import { matchesText } from "@md-code/follow-architecture/report/user-report/src/utils/format";
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
-import type { AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { AccessEdge } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // Which kinds each folder takes part in — the same colours the arrows use.
 const kindFlagsOf = (edges: readonly AccessEdge[]): Record<string, string[]> => {

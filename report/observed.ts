@@ -1,113 +1,201 @@
 "use strict";
 
-// WHAT THE SCAN SAW, aggregated: every judged relation, folded into one row per
-// (kind, from entity, to entity) with the number of places, the number the
-// architecture refuses, and the FIRST place as the example. The Graph screen
-// draws these numbers — an arrow the config never mentions still appears when the
-// code does it.
-//
-// One run reads one file at a time, and a file's capture REPLACES its previous
-// answer: the report flushes more than once, so reading the store must not drain
-// it and a second collect sees exactly the same numbers.
+// WHAT THE RUN SAW, aggregated: every shared EdgeCSR relation between two
+// files folded into one row per (kind, from entity, to entity) with the number
+// of places, the number refused by the actions matrix, and the first place as
+// an example sentence + `file:line` read from the record forms.
 
-import type { ObservedEdge, ObservedPlace } from "@md-code/follow-architecture/entities/overview/graph";
+import { edgesFrom } from "@md-code/utils/csr";
+import { relationKindOf } from "@md-code/eslint-plugin/rule/relation-codes";
+import type { RecordMeta } from "@md-code/eslint-plugin/rule/types";
 
-// One aggregated pair inside a file's capture.
-type Row = { kind: string; from: string; to: string; count: number; broken: number; sample: ObservedPlace };
+import type { FaClassification } from "../filter/classify.js";
+import type { FaMatch } from "../matcher/run.js";
+import { ACTIONS_MATRIX_RULE } from "../matcher/run.js";
+import type { FaRecordForm } from "../normalize/tap.js";
+import type { ObservedEdge, ObservedPlace } from "./user-report/shared/types.js";
+import { foundValueText } from "./predicates.js";
+import type { ReportStream } from "./types.js";
 
-// file key → its rows. A file that produced no relation keeps an EMPTY answer, so a
-// scan that stops seeing an edge drops it instead of remembering it.
-const files = new Map<string, { repo: string; rows: Row[] }>();
+interface Row {
+	readonly kind: string;
+	readonly from: string;
+	readonly to: string;
+	count: number;
+	broken: number;
+	sample: ObservedPlace;
+}
 
-// The file being scanned right now. Runs are sequential, so one entry is open.
-const open = new Map<string, { repo: string; rows: Map<string, Row> }>();
+const isEarlier = (left: ObservedPlace, right: ObservedPlace): boolean =>
+	left.file < right.file || (left.file === right.file && left.line < right.line);
 
-const keyOf = (kind: string, from: string, to: string): string => `${kind}|${from}|${to}`;
-
-// The place that comes first in the report: the earlier file, then the earlier line.
-const before = (a: ObservedPlace, b: ObservedPlace): boolean =>
-	a.file < b.file || (a.file === b.file && a.line < b.line);
-
-// Start recording for one file of one repository.
-const beginObserved = (file: string, repo: string): void => {
-	open.set(file, { repo, rows: new Map<string, Row>() });
-};
-
-// One judged place: a relation of `kind` from one entity to another, allowed or
-// refused, at the place the fact named.
-const recordObserved = (
+const sampleOfKind = (
 	kind: string,
-	from: string,
-	to: string,
-	verdict: { broken: boolean; place: ObservedPlace },
-): void => {
-	const { broken, place } = verdict;
-	const at = open.get(place.file);
-	if (!at) return;
-	const rows = at.rows;
-	const key = keyOf(kind, from, to);
-	const row = rows.get(key);
-	if (!row) {
-		rows.set(key, { kind, from, to, count: 1, broken: broken ? 1 : 0, sample: place });
-		return;
-	}
-	row.count += 1;
-	if (broken) row.broken += 1;
-	if (before(place, row.sample)) row.sample = place;
-};
-
-// One judged edge: every (source entity, target entity) pair it resolved, at the
-// place the fact named. Allowed and refused alike — the judgment keeps only the
-// refused ones for the findings, the graph wants both.
-const recordJudged = (
-	at: { kind: string; file: string; line: number; sentence: string },
-	sources: readonly string[],
-	pairs: readonly { targetSlug: string; violation: boolean }[],
-): void => {
-	const place = { file: at.file, line: at.line, sentence: at.sentence };
-	for (const pair of pairs) {
-		for (const from of sources) recordObserved(at.kind, from, pair.targetSlug, { broken: pair.violation, place });
-	}
-};
-
-// Commit the file's answer (empty when the file had no judged relation).
-const endObserved = (file: string): void => {
-	const at = open.get(file);
-	open.delete(file);
-	if (!at) return;
-	const rows = [...at.rows.values()].sort(
-		(a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.kind.localeCompare(b.kind),
-	);
-	files.set(`${at.repo}::${file}`, { repo: at.repo, rows });
-};
-
-// Every pair the scan observed in this repository, merged across files. Stable
-// order (from, to, kind) so the payload — and every test over it — is deterministic.
-const observedFor = (repo: string): ObservedEdge[] => {
-	const merged = new Map<string, Row>();
-	for (const entry of files.values()) {
-		if (entry.repo !== repo) continue;
-		for (const row of entry.rows) {
-			const key = keyOf(row.kind, row.from, row.to);
-			const at = merged.get(key);
-			if (!at) {
-				merged.set(key, { ...row, sample: { ...row.sample } });
-				continue;
+	form: FaRecordForm | null,
+	meta: RecordMeta | null,
+	file: string,
+	targetSymbol: string,
+): ObservedPlace => {
+	const line = meta?.lineStart ?? 1;
+	switch (kind) {
+		case "declare":
+			return { file, line, sentence: "is declared here" };
+		case "call": {
+			const call = form?.calls[0];
+			if (call === undefined) return { file, line, sentence: `calls \`${targetSymbol}\`` };
+			return {
+				file,
+				line: call.line > 0 ? call.line : line,
+				sentence: `calls \`${call.action}\` of \`${call.origin}\``,
+			};
+		}
+		case "import":
+		case "typeImport": {
+			const imported = form?.imports[0];
+			if (imported === undefined) {
+				return {
+					file,
+					line,
+					sentence: kind === "import" ? `imports \`${targetSymbol}\`` : `names a type of \`${targetSymbol}\``,
+				};
 			}
-			at.count += row.count;
-			at.broken += row.broken;
-			if (before(row.sample, at.sample)) at.sample = { ...row.sample };
+			return {
+				file,
+				line,
+				sentence:
+					kind === "import" ? `imports \`${imported.source}\`` : `names a type of \`${imported.source}\``,
+			};
+		}
+		case "export": {
+			const exported = form?.exports[0];
+			if (exported === undefined) return { file, line, sentence: `exports \`${targetSymbol}\`` };
+			return {
+				file,
+				line,
+				sentence:
+					exported.from.length > 0
+						? `re-exports \`${exported.from}\``
+						: `exports \`${form?.name ?? targetSymbol}\``,
+			};
+		}
+		case "assign": {
+			const assignment = form?.assignments[0];
+			return assignment === undefined
+				? { file, line, sentence: `writes into \`${targetSymbol}\`` }
+				: {
+						file,
+						line: assignment.line > 0 ? assignment.line : line,
+						sentence: `writes into \`${assignment.target}\``,
+					};
+		}
+		case "mutate": {
+			const assignment = form?.assignments[0];
+			return assignment === undefined
+				? { file, line, sentence: `changes \`${targetSymbol}\`` }
+				: {
+						file,
+						line: assignment.line > 0 ? assignment.line : line,
+						sentence: `changes \`${assignment.target}\``,
+					};
+		}
+		case "read":
+			return { file, line, sentence: `reads \`${form?.name ?? targetSymbol}\`` };
+		default:
+			return { file, line, sentence: `${kind} \`${targetSymbol}\`` };
+	}
+};
+
+/** Aggregate the shared EdgeCSR into the observed entity pair rows. */
+export const observedEdgesOf = (input: {
+	readonly stream: ReportStream;
+	readonly classification: FaClassification;
+	readonly matches: readonly FaMatch[];
+}): ObservedEdge[] => {
+	const { stream, classification, matches } = input;
+	const view = stream.edges;
+	const fileKeyByFileId = classification.fileKeyByFileId;
+	const fileEntities = classification.fileEntities;
+	const fileIdByKey = new Map<string, number>();
+	for (const [fileId, key] of fileKeyByFileId) fileIdByKey.set(key, fileId);
+
+	const brokenBy = new Map<string, number>();
+	for (const match of matches) {
+		if (match.rule !== ACTIONS_MATRIX_RULE) continue;
+		const from = classification.recordEntity.get(match.recordId);
+		if (from === undefined) continue;
+		const relation = foundValueText(match.found["relation"]);
+		const target = foundValueText(match.found["target"]);
+		if (relation.length === 0 || target.startsWith("node_modules/") || target.startsWith("global#")) {
+			continue;
+		}
+		const targetFileKey = target.split("#")[0] ?? target;
+		const targetFileId = fileIdByKey.get(targetFileKey);
+		if (targetFileId === undefined) continue;
+		for (const to of fileEntities.get(targetFileId) ?? []) {
+			const key = `${relation}|${from}|${to}`;
+			brokenBy.set(key, (brokenBy.get(key) ?? 0) + 1);
 		}
 	}
-	return [...merged.values()].sort(
-		(a, b) => a.from.localeCompare(b.from) || a.to.localeCompare(b.to) || a.kind.localeCompare(b.kind),
-	);
-};
 
-// Forget everything: a test's own sandbox, and the start of an explicit re-run.
-const resetObserved = (): void => {
-	files.clear();
-	open.clear();
-};
+	const firstRecordCache = new Map<number, { readonly meta: RecordMeta | null; readonly form: FaRecordForm | null }>();
+	const firstRecordOf = (
+		fileId: number,
+	): { readonly meta: RecordMeta | null; readonly form: FaRecordForm | null } => {
+		const cached = firstRecordCache.get(fileId);
+		if (cached !== undefined) return cached;
+		const recordId = classification.recordsByFile.get(fileId)?.[0];
+		let entry: { readonly meta: RecordMeta | null; readonly form: FaRecordForm | null } = {
+			meta: null,
+			form: null,
+		};
+		if (recordId !== undefined) {
+			const meta = stream.recordMeta(recordId);
+			const form = meta === null ? null : stream.readBlob<FaRecordForm>(recordId);
+			entry = { meta, form };
+		}
+		firstRecordCache.set(fileId, entry);
+		return entry;
+	};
 
-export { beginObserved, recordObserved, recordJudged, endObserved, observedFor, resetObserved };
+	const rows = new Map<string, Row>();
+	for (let srcFileId = 0; srcFileId < view.nodeCount; srcFileId += 1) {
+		const sources = fileEntities.get(srcFileId) ?? [];
+		if (sources.length === 0) continue;
+		const edges = edgesFrom(view, srcFileId);
+		if (edges.length === 0) continue;
+		const sourceFile = fileKeyByFileId.get(srcFileId);
+		if (sourceFile === undefined) continue;
+		const first = firstRecordOf(srcFileId);
+		for (const edge of edges) {
+			if (edge.dstNodeId === 0) continue;
+			const targets = fileEntities.get(edge.dstNodeId) ?? [];
+			if (targets.length === 0) continue;
+			const kind = relationKindOf(edge.edgeKind);
+			const sample = sampleOfKind(kind, first.form, first.meta, sourceFile, edge.target);
+			for (const from of sources) {
+				for (const to of targets) {
+					const key = `${kind}|${from}|${to}`;
+					const row = rows.get(key);
+					if (row === undefined) {
+						rows.set(key, { kind, from, to, count: 1, broken: 0, sample });
+						continue;
+					}
+					row.count += 1;
+					if (isEarlier(sample, row.sample)) row.sample = sample;
+				}
+			}
+		}
+	}
+
+	return [...rows.values()]
+		.map((row) => ({
+			...row,
+			broken: brokenBy.get(`${row.kind}|${row.from}|${row.to}`) ?? 0,
+		}))
+		.sort(
+			(left, right) =>
+				left.from.localeCompare(right.from) ||
+				left.to.localeCompare(right.to) ||
+				left.kind.localeCompare(right.kind),
+		);
+};

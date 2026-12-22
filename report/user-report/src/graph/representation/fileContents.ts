@@ -9,7 +9,7 @@ import { ids } from "@md-code/follow-architecture/report/user-report/src/graph/i
 import { phraseFor } from "./repair-words";
 import { repairOf, noRepairView, sameFolderView, moveView, codeOnlyView } from "./file-views";
 import type { Representation, Scene, Built } from "./contract";
-import type { Repair } from "@md-code/follow-architecture/entities/repair";
+import type { Repair } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // The picture a stated repair earns: a destination in the same folder, a move
 // to another box, or a code with no place.

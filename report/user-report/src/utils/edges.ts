@@ -1,6 +1,6 @@
-import { distinctFlat } from "@md-code/follow-architecture/utils/distinct";
-import { countBy } from "@md-code/follow-architecture/utils/count";
-import type { AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
+import { distinctFlat } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+import { countBy } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+import type { AccessEdge } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // Kind helpers shared by the screens. An edge carries its action kinds as
 // `kinds` (with a single legacy `kind` fallback); both the Entities screen and

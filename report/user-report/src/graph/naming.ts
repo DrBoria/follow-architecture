@@ -1,7 +1,7 @@
 // Slug → the path a reader recognises. The node list is the overview's own
 // summaries (folder boxes or entity boxes — both carry slug/name/paths).
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
-import type { EntityNode } from "@md-code/follow-architecture/entities/overview/graph";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EntityNode } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 type Named = Pick<NodeSummary, "slug" | "name" | "paths"> | EntityNode;
 

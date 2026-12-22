@@ -18,8 +18,8 @@ import {
 import { FindingCard } from "@md-code/follow-architecture/report/user-report/src/components/FindingCard";
 import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
 import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
-import type { OverviewData } from "@md-code/follow-architecture/entities/overview/data";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
+import type { OverviewData } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const Row = styled.div`
 	display: flex;
@@ -54,10 +54,22 @@ const AboutPanel = ({ data }: { data: OverviewData }): React.JSX.Element => {
 				import boundaries between nodes, and every current violation shown in full context.
 			</Subtle>
 			<Stats style={{ marginTop: 14 }}>
-				<Stat label="nodes" value={stats.nodes} color="#6ea8fe" />
-				<Stat label="entities" value={stats.entities} color="#b48ef0" />
-				<Stat label="rules" value={stats.rules} color="#56c8a8" />
-				<Stat label="findings" value={stats.findings} color={stats.findings ? "#ff6b6b" : "#4ade80"} />
+				<span style={{ display: "contents" }} data-testid="counter-nodes" data-value={stats.nodes}>
+					<Stat label="nodes" value={stats.nodes} color="#6ea8fe" />
+				</span>
+				<span style={{ display: "contents" }} data-testid="counter-entities" data-value={stats.entities}>
+					<Stat label="entities" value={stats.entities} color="#b48ef0" />
+				</span>
+				<span style={{ display: "contents" }} data-testid="counter-rules" data-value={stats.rules}>
+					<Stat label="rules" value={stats.rules} color="#56c8a8" />
+				</span>
+				<span
+					style={{ display: "contents" }}
+					data-testid="counter-findings"
+					data-value={stats.findings}
+				>
+					<Stat label="findings" value={stats.findings} color={stats.findings ? "#ff6b6b" : "#4ade80"} />
+				</span>
 			</Stats>
 		</Panel>
 	);

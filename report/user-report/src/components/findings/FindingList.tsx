@@ -9,8 +9,8 @@ import {
 	Title,
 } from "@md-code/follow-architecture/report/user-report/src/components/ui";
 import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
-import type { OverviewData } from "@md-code/follow-architecture/entities/overview/data";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
+import type { OverviewData } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
 import type { Row } from "@md-code/follow-architecture/report/user-report/src/screens/findings-reads";
 
 const Log = styled.div`
@@ -67,12 +67,26 @@ const FindingRow = React.memo(function FindingRow({
 	onOpen: (f: EnrichedFinding, at: number) => void;
 }): React.JSX.Element {
 	return (
-		<Entry $active={active} onClick={() => onOpen(f, at)}>
+		<Entry
+			$active={active}
+			onClick={() => onOpen(f, at)}
+			data-testid="finding-row"
+			data-finding-id={`${f.file}#${f.what ?? f.title}`}
+			data-a={`${f.file}#${f.what ?? f.title}`}
+			data-b=""
+			data-kind={f.rule}
+			data-kind-code={`${f.rule}/${f.branch ?? ""}`}
+			data-category={f.category}
+			data-rule={f.rule}
+			data-severity={f.severity ?? "error"}
+			data-confidence=""
+		>
 			<div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "nowrap", lineHeight: "18px" }}>
 				<Badge color={categoryColor(f.category)} style={{ flexShrink: 0, whiteSpace: "nowrap", lineHeight: "14px" }}>
 					{f.category}
 				</Badge>
 				<span
+					data-testid="cell-a"
 					style={{
 						flex: "1 1 auto",
 						minWidth: 0,
@@ -83,14 +97,23 @@ const FindingRow = React.memo(function FindingRow({
 						whiteSpace: "nowrap",
 					}}
 				>
-					{f.title}
+					{`${f.title} · ${f.file}:${f.line}`}
 				</span>
 			</div>
 			<Line>
 				{/* WHICH RULE fired, by id: a rule is found by its name
 				    (`package-does-not-import-the-app`), not by re-reading the prose. */}
-				{f.ruleId ? `${f.ruleId} · ` : ""}
-				{f.file}:{f.line}
+				{f.ruleId ? (
+					<span data-testid="cell-kind">{f.ruleId}</span>
+				) : (
+					<span data-testid="cell-kind">{f.rule}</span>
+				)}
+				{" · "}
+				<span data-testid="cell-severity">{f.severity ?? "error"}</span>
+				{" · "}
+				<span data-testid="cell-b">{f.branch ?? ""}</span>
+				{" · "}
+				<span data-testid="cell-confidence">—</span>
 			</Line>
 		</Entry>
 	);

@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import styled from "styled-components";
 import { Badge, CategoryBadge, Mono, Panel, Subtle } from "./ui";
 import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
-import type { EnrichedFinding, Boundary } from "@md-code/follow-architecture/entities/overview/finding";
+import type { EnrichedFinding, Boundary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const Head = styled.div`
 	display: flex;

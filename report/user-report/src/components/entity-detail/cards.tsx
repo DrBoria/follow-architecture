@@ -16,16 +16,17 @@ import { Surface } from "@md-code/components/surface";
 import { highlight } from "@md-code/follow-architecture/report/user-report/src/highlight";
 import { inferToYaml } from "@md-code/follow-architecture/report/user-report/src/generate/infer";
 import { describeQuery } from "@md-code/follow-architecture/report/user-report/src/utils/describe";
-import { SCALAR_OPS } from "@md-code/follow-architecture/entities/operators";
-import { isList, isObj, type FieldValue } from "@md-code/follow-architecture/utils/field";
-import { groupBy } from "@md-code/follow-architecture/utils/group";
+import { SCALAR_OPS } from "@md-code/follow-architecture/report/user-report/shared/operators";
+import { isList, isObj } from "@md-code/follow-architecture/report/user-report/shared/field";
+import type { FieldValue } from "@md-code/follow-architecture/report/user-report/shared/field";
+import { groupBy } from "@md-code/follow-architecture/report/user-report/shared/helpers";
 import { FactRow, Arrow, Link, ArrowGlyph, Targets, Chip } from "./styles";
 import type {
 	EntitySummary,
 	EntityExample,
 	EntityAction,
-} from "@md-code/follow-architecture/entities/overview/summaries";
-import type { AccessGraph } from "@md-code/follow-architecture/entities/overview/graph";
+} from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { AccessGraph } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const codeOf = (example: EntityExample | null): string | null => (example?.code ? example.code.lines.join("\n") : null);
 

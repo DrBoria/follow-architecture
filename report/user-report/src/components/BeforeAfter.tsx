@@ -10,7 +10,7 @@ import { Badge } from "./ui";
 import { nodeLabel } from "@md-code/follow-architecture/report/user-report/src/utils/format";
 import { Row, Card, CardTitle, Node, Path, Arrow } from "./before-after/styles";
 import { AfterSide } from "./before-after/AfterSide";
-import type { Plan, PlanPlace, PlanRelation } from "@md-code/follow-architecture/entities/overview/finding";
+import type { Plan, PlanPlace, PlanRelation } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // The "now" card: where the code sits. A plan may name a node without the paths
 // it covers — the label falls back to the node, then to "unassigned".

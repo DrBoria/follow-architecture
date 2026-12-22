@@ -12,7 +12,8 @@ import {
 	Subtle,
 	Title,
 } from "@md-code/follow-architecture/report/user-report/src/components/ui";
-import { TreeNode, type TreeCtx } from "@md-code/follow-architecture/report/user-report/src/components/TreeNode";
+import { TreeNode } from "@md-code/follow-architecture/report/user-report/src/components/TreeNode";
+import type { TreeCtx } from "@md-code/follow-architecture/report/user-report/src/components/TreeNode";
 import { kindColors } from "@md-code/follow-architecture/report/user-report/src/theme";
 import {
 	edgeKinds,
@@ -31,7 +32,7 @@ import {
 	SampleSection,
 } from "./tree-screen/parts";
 import type { ScreenProps } from "./contract";
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // The kind legend: one coloured dot per action the config declares.
 const KindLegend = ({
@@ -139,7 +140,7 @@ export const TreeScreen = ({ data, params }: ScreenProps): React.JSX.Element => 
 	const { node, nodeEntities, nodeFindings, local, setKind } = detail;
 
 	return (
-		<Layout>
+		<Layout data-testid="tree-panel">
 			<Panel>
 				<PanelHead>
 					<Title>Declared architecture</Title>

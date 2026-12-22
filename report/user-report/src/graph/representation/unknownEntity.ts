@@ -4,7 +4,7 @@
 import { ids } from "@md-code/follow-architecture/report/user-report/src/graph/ids";
 import { nameOf } from "@md-code/follow-architecture/report/user-report/src/graph/naming";
 import type { Representation, Scene, Built } from "./contract";
-import type { UnknownEntityStory } from "@md-code/follow-architecture/entities/story";
+import type { UnknownEntityStory } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const isUnknownEntity = (story: Scene["story"]): story is UnknownEntityStory =>
 	story.type === ids.UNKNOWN_ENTITY && Boolean(story.from);

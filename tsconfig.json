@@ -1,3 +1,4 @@
+// The restored report/ tree is parked until it is wired to the new engine (architecture §1.2: one HTML renderer in the core, the product's own view).
 {
 	"compilerOptions": {
 		"target": "ES2022",
@@ -14,32 +15,29 @@
 		"rootDir": ".",
 		"baseUrl": ".",
 		"paths": {
+			"@md-code/follow-architecture/report/page": ["./report/page.tsx"],
 			"@md-code/follow-architecture/*": ["./*"],
-			"@md-code/follow-architecture/package.json": ["./package-metadata.d.ts"]
+			"@md-code/follow-architecture/package.json": ["./package-metadata.d.ts"],
+			"@md-code/components/chip": ["../components/dist/types/atoms/Chip/index.d.ts"],
+			"@md-code/components/mono-text": ["../components/dist/types/atoms/MonoText/index.d.ts"],
+			"@md-code/components/nav-tabs": ["../components/dist/types/molecules/NavTabs/index.d.ts"],
+			"@md-code/components/page-header": ["../components/dist/types/molecules/PageHeader/index.d.ts"],
+			"@md-code/components/row": ["../components/dist/types/atoms/Row/index.d.ts"],
+			"@md-code/components/stack": ["../components/dist/types/atoms/Stack/index.d.ts"],
+			"@md-code/components/stat": ["../components/dist/types/atoms/Stat/index.d.ts"],
+			"@md-code/components/subtle-text": ["../components/dist/types/atoms/SubtleText/index.d.ts"],
+			"@md-code/components/surface": ["../components/dist/types/atoms/Surface/index.d.ts"],
+			"@md-code/styles/themes": ["../styles/dist/types/themes/index.d.ts"],
+			"react": ["./node_modules/@types/react"],
+			"react/*": ["./node_modules/@types/react/*"],
+			"react-dom": ["./node_modules/@types/react-dom"],
+			"react-dom/*": ["./node_modules/@types/react-dom/*"]
 		},
 		"skipLibCheck": true,
 		"forceConsistentCasingInFileNames": true,
 		"types": ["node"],
 		"lib": ["ES2022", "DOM"]
 	},
-	"include": [
-		"index.ts",
-		"constants.ts",
-		"rule.ts",
-		"code-entities/**/*.ts",
-		"config/**/*.ts",
-		"css/**/*.ts",
-		"entities/**/*.ts",
-		"frameworks/**/*.ts",
-		"index/**/*.ts",
-		"nodes/**/*.ts",
-		"report/**/*.ts",
-		"rules/**/*.ts",
-		"scripts/**/*.ts",
-		"utils/**/*.ts",
-		"normalize/**/*.ts",
-		"checks/**/*.ts",
-		"usage/**/*.ts"
-	],
+	"include": ["plugin.ts", "config/**/*.ts", "normalize/**/*.ts", "index/**/*.ts", "filter/**/*.ts", "matcher/**/*.ts", "decision-maker/**/*.ts", "report/**/*.ts", "report/**/*.tsx"],
 	"exclude": ["node_modules", "dist", "tests", "reports", "report/user-report/src", "vitest.config.ts"]
 }

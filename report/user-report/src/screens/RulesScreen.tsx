@@ -9,11 +9,12 @@ import {
 } from "@md-code/follow-architecture/report/user-report/src/components/ui";
 import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
 import { matchesText } from "@md-code/follow-architecture/report/user-report/src/utils/format";
-import { isObj, type FieldValue } from "@md-code/follow-architecture/utils/field";
-import { stringField } from "@md-code/follow-architecture/utils/read-field";
-import { readWhen } from "@md-code/follow-architecture/utils/read-when";
+import { isObj } from "@md-code/follow-architecture/report/user-report/shared/field";
+import type { FieldValue } from "@md-code/follow-architecture/report/user-report/shared/field";
+import { stringField } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+import { readWhen } from "@md-code/follow-architecture/report/user-report/shared/helpers";
 import type { ScreenProps } from "./contract";
-import type { RuleSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { RuleSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // `fix` and `message` come from the config as either a string or `{ message }`.
 // Rendering the object itself is what made this screen blank (React #31), so both
@@ -113,7 +114,7 @@ export const RulesScreen = ({ data }: ScreenProps): React.JSX.Element => {
 	const list = data.rules.filter((i) => matchesText(i.id, query));
 
 	return (
-		<div style={{ display: "grid", gap: 14 }}>
+		<div data-testid="rules-panel" style={{ display: "grid", gap: 14 }}>
 			<SearchBox value={query} onChange={setQuery} placeholder="Filter rules…" />
 			{list.map((inv) => (
 				<RuleCard key={inv.id} inv={inv} />

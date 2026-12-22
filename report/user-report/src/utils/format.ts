@@ -3,14 +3,14 @@
 // re-exports them so the browser reads the same answers the Node side does, and
 // keeps only the presentation spellings that are the browser's own.
 
-export { plural } from "@md-code/follow-architecture/utils/plural";
-export { fileName } from "@md-code/follow-architecture/utils/file-name";
-export { groupBy } from "@md-code/follow-architecture/utils/group";
-export { matchesText } from "@md-code/follow-architecture/utils/search";
-export { pathTemplate, tailPath, nodeLabel } from "@md-code/follow-architecture/utils/path-label";
+export { plural } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+export { fileName } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+export { groupBy } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+export { matchesText } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+export { pathTemplate, tailPath, nodeLabel } from "@md-code/follow-architecture/report/user-report/shared/helpers";
 
-import { tailPath } from "@md-code/follow-architecture/utils/path-label";
-import type { ScopeAccessor } from "@md-code/follow-architecture/entities/architecture";
+import { tailPath } from "@md-code/follow-architecture/report/user-report/shared/helpers";
+import type { ScopeAccessor } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // A path shortened to fit a box: keep the tail, prepend as many leading
 // segments as still fit, and mark the cut with an ellipsis.

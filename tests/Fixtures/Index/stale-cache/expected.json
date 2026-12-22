@@ -1,0 +1,12 @@
+{
+	"findings": [
+		{
+			"path": "packages/components/molecules/PromoPanel/PromoPanel.tsx",
+			"line": 3,
+			"rule": "no-tailwind",
+			"branch": "a",
+			"what": "PromoPanel",
+			"severity": "error"
+		}
+	]
+}

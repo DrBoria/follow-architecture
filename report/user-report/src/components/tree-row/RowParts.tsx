@@ -7,7 +7,7 @@
 import React from "react";
 import { Badge } from "@md-code/follow-architecture/report/user-report/src/components/ui";
 import { Dot, Count } from "./styles";
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // At most five dots: seven actions turned the row into a colour strip and left
 // no room for the entity name.

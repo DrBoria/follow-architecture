@@ -18,8 +18,8 @@ import { navigate } from "@md-code/follow-architecture/report/user-report/src/ut
 import { Layout, Cell, Dash, DashHead } from "./graph-screen/styles";
 import { EntityListPane, HomesPane, GraphPane } from "./graph-screen/panes";
 import type { ScreenProps } from "./contract";
-import type { EntitySummary } from "@md-code/follow-architecture/entities/overview/summaries";
-import type { AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
+import type { EntitySummary } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { AccessEdge } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // The selection the URL names: the entity (or the first), the kind filter, the focus.
 const selectionOf = (
@@ -108,7 +108,7 @@ export const GraphScreen = ({ data, params }: ScreenProps): React.JSX.Element =>
 	const setFocus = (slug: string | null): void => navigate("graph", graphParams({ entitySlug, kind, focus: slug }));
 
 	return (
-		<>
+		<div data-testid="graph-panel">
 			<Layout>
 				<Cell>
 					<EntityListPane entities={entities} entity={entity} query={query} onQuery={setQuery} onEntity={setEntity} />
@@ -136,7 +136,7 @@ export const GraphScreen = ({ data, params }: ScreenProps): React.JSX.Element =>
 			</Layout>
 
 			{entity ? <EntityDash entity={entity} nodes={nodes} graph={access} /> : null}
-		</>
+		</div>
 	);
 };
 

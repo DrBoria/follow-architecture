@@ -8,7 +8,7 @@
 import { verbFor, crossesBox } from "./repair-words";
 import { placeSlug, placeNode } from "./place-box";
 import type { Built, Scene } from "./contract";
-import type { Repair } from "@md-code/follow-architecture/entities/repair";
+import type { Repair } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // The repair the picture reads: the first with a destination, else the first
 // stated, else none.
@@ -51,7 +51,9 @@ const moveView = (owner: string, repair: Repair): Built => {
 // names the repair; a piece (`what`) is a declaration inside a file, so its box
 // is that file, not the folder around it.
 const codeOnlyView = (finding: Scene["finding"], owner: string, repair: Repair): Built => {
-	const piece = finding.what ? placeSlug(finding.file) : null;
+	// A relation violation belongs to the node that owns the file (the node box
+	// carries the places panel); a file-local rule finding names the file itself.
+	const piece = finding.what && finding.violation === null ? placeSlug(finding.file) : null;
 	const box = piece ?? owner;
 	return {
 		edges: [],

@@ -5,7 +5,7 @@
 import React from "react";
 import { Row, Chevron, Name } from "./tree-row/styles";
 import { ActionDots, EntityBadge, RowCounts } from "./tree-row/RowParts";
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // What every row reads: the children index, the open set, the selection, the
 // finding counts, and the action colours. One bag, passed down unchanged.
@@ -44,6 +44,9 @@ const NodeRow = ({
 		$depth={depth}
 		$selected={ctx.selected === node.slug}
 		title={node.paths?.join(" | ") ?? node.slug}
+		data-testid="folder-node"
+		data-path={node.paths?.[0] ?? node.slug}
+		data-count={node.fileCount}
 		onClick={() => rowClick(node, kids, ctx)}
 	>
 		<Chevron $open={ctx.expanded.has(node.slug)}>{kids.length ? "▶" : ""}</Chevron>

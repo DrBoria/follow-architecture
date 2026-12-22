@@ -7,8 +7,8 @@
 import React, { useMemo } from "react";
 import { buildProblemView } from "@md-code/follow-architecture/report/user-report/src/graph/index";
 import { StatementPanel, PicturePanel } from "./detail-panels";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
-import type { RuleSummary, NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { RuleSummary, NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 type FindingDetailProps = {
 	current: EnrichedFinding | null;
@@ -34,7 +34,15 @@ export const FindingDetail = ({
 	if (!current || !view) return null;
 
 	return (
-		<div data-testid="finding-detail" style={{ display: "grid", gap: 16 }}>
+		<div
+			data-testid="finding-detail"
+			data-finding-id={`${current.file}#${current.what ?? current.title}`}
+			data-kind={current.rule}
+			data-severity={current.severity ?? "error"}
+			data-engine-message={current.engineMessage}
+			data-title={current.title}
+			style={{ display: "grid", gap: 16 }}
+		>
 			<StatementPanel current={current} rule={rule} />
 			<PicturePanel
 				view={view}

@@ -6,9 +6,9 @@ import { unknownEntity } from "./representation/unknownEntity";
 import { wrongAction } from "./representation/wrongAction";
 import { wrongPlacement } from "./representation/wrongPlacement";
 import type { Representation, Scene, Built, ProblemEdge, Mark, PlaceBox } from "./representation/contract";
-import type { Story } from "@md-code/follow-architecture/entities/story";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { Story } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const REPRESENTATIONS: Representation[] = [wrongAction, wrongPlacement, unknownEntity, fileContents];
 
@@ -18,13 +18,21 @@ const decideRepresentation = (story: Story | null | undefined): Representation =
 // A box the picture may override: its places, its name, or the word in it.
 export type ViewNode = NodeSummary & { places?: string[]; action?: string };
 
+// The real places of a node box: its declared paths and the files the run owns
+// under it (the places panel opens on this list).
+const placesOfNode = (node: NodeSummary | { readonly slug: string; readonly paths: readonly string[] }): readonly string[] => {
+	const files = "files" in node && Array.isArray(node.files) ? (node.files as readonly string[]) : [];
+	return [...new Set([...(node.paths ?? []), ...files])];
+};
+
 // The boxes the picture ASKED for, with the overrides it stated. `extra` boxes
 // are places the architecture tree has no node for (a file inside a folder).
 const viewBoxes = (nodes: readonly NodeSummary[], built: Built, wanted: ReadonlySet<string>): ViewNode[] =>
 	[...nodes, ...(built.extra ?? [])]
 		.filter((n) => wanted.has(n.slug))
 		.map((n) => {
-			const places = built.places?.[n.slug];
+			const derived = placesOfNode(n);
+			const places = built.places?.[n.slug] ?? (derived.length > 0 ? derived : undefined);
 			const name = built.rename?.[n.slug];
 			const action = built.action?.[n.slug];
 			if (!places && !name && !action) return n;

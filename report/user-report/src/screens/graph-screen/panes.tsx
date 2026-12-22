@@ -10,13 +10,14 @@ import {
 	SearchBox,
 	Title,
 } from "@md-code/follow-architecture/report/user-report/src/components/ui";
-import { GraphView, type GraphScene } from "@md-code/follow-architecture/report/user-report/src/components/GraphView";
+import { GraphView } from "@md-code/follow-architecture/report/user-report/src/components/GraphView";
+import type { GraphScene } from "@md-code/follow-architecture/report/user-report/src/components/GraphView";
 import { nodeLabel, plural, matchesText } from "@md-code/follow-architecture/report/user-report/src/utils/format";
 import { EntityRow, Scroll, KindButton } from "./styles";
 import { KindBar } from "./kind-bar";
 import { GraphFoot } from "./graph-foot";
-import type { EntitySummary } from "@md-code/follow-architecture/entities/overview/summaries";
-import type { EntityNode, AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
+import type { EntitySummary } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EntityNode, AccessEdge } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 // The entity list: search, and one row per entity with its example count.
 const EntityListPane = ({

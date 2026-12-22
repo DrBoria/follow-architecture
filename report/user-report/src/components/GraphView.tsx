@@ -19,8 +19,8 @@ import { ThemeProvider } from "styled-components";
 import { ConnectionsGraph } from "@md-code/sections/connections-graph";
 import type { Box, BoxTone, EdgeKind, GraphEdge, GraphNode } from "@md-code/sections/connections-graph/model";
 import { theme as reportTheme } from "@md-code/follow-architecture/report/user-report/src/theme";
-import type { AccessEdge, EntityNode } from "@md-code/follow-architecture/entities/overview/graph";
-import type { NodeSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { AccessEdge, EntityNode } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { NodeSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 import type {
 	Mark,
 	ProblemEdge,

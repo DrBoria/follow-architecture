@@ -1,8 +1,9 @@
-import React, { type ReactNode } from "react";
+import React from "react";
+import type { ReactNode } from "react";
 import styled from "styled-components";
 import { Badge } from "./ui";
 import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
-import type { OverviewData } from "@md-code/follow-architecture/entities/overview/data";
+import type { OverviewData } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const Header = styled.header`
 	border-bottom: 1px solid ${(p) => p.theme.color.border};
@@ -98,7 +99,7 @@ export const Shell = ({
 
 	return (
 		<>
-			<Header>
+			<Header data-testid="report-page">
 				<TopRow>
 					<RepoName>{meta.repoName}</RepoName>
 					<Badge color="#6ea8fe">{meta.architecturePath}</Badge>
@@ -110,7 +111,13 @@ export const Shell = ({
 				</TopRow>
 				<Tabs>
 					{TABS.map((t) => (
-						<Tab key={t.id} $active={tab === t.id} onClick={() => navigate(t.id)}>
+						<Tab
+							key={t.id}
+							$active={tab === t.id}
+							aria-selected={tab === t.id ? "true" : "false"}
+							data-testid={`tab-${t.id}`}
+							onClick={() => navigate(t.id)}
+						>
 							{t.label}
 							{counters[t.id] != null ? (
 								<Counter $alert={t.id === "findings" && counters[t.id] > 0}>{counters[t.id]}</Counter>

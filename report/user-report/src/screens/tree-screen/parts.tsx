@@ -12,9 +12,9 @@ import { highlight } from "@md-code/follow-architecture/report/user-report/src/h
 import { GraphView } from "@md-code/follow-architecture/report/user-report/src/components/GraphView";
 import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
 import { navigate } from "@md-code/follow-architecture/report/user-report/src/utils/router";
-import type { NodeSummary, EntitySummary } from "@md-code/follow-architecture/entities/overview/summaries";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
-import type { AccessEdge } from "@md-code/follow-architecture/entities/overview/graph";
+import type { NodeSummary, EntitySummary } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { AccessEdge } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const Layout = styled.div`
 	display: grid;

@@ -18,8 +18,8 @@ import {
 import { categoryColor } from "@md-code/follow-architecture/report/user-report/src/theme";
 import { nodeLabel } from "@md-code/follow-architecture/report/user-report/src/utils/format";
 import type { ProblemView } from "@md-code/follow-architecture/report/user-report/src/graph/decision";
-import type { EnrichedFinding, FindingHighlight } from "@md-code/follow-architecture/entities/overview/finding";
-import type { RuleSummary } from "@md-code/follow-architecture/entities/overview/summaries";
+import type { EnrichedFinding, FindingHighlight } from "@md-code/follow-architecture/report/user-report/shared/types";
+import type { RuleSummary } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const Block = styled.div<{ $bg?: string }>`
 	margin-top: 10px;
@@ -133,16 +133,25 @@ const StatementPanel = ({
 	return (
 		<Panel>
 			<PanelHead>
-				<Title>{current.title}</Title>
+				<Title data-testid="finding-detail-title">{current.title}</Title>
 				<Badge color={categoryColor(current.category)}>{current.category}</Badge>
 				{current.ownerPaths?.length ? (
 					<Badge color="#6ea8fe">{nodeLabel({ paths: current.ownerPaths }, 2)}</Badge>
 				) : null}
 				{current.nodeEntities?.length ? <Badge color="#8b98ab">holds: {current.nodeEntities.join(" / ")}</Badge> : null}
 				{/* The rule by ID — the name a reader can search for in the config. */}
-				{current.ruleId ? <Badge color="#c8a2ff">{current.ruleId}</Badge> : null}
+				{current.ruleId ? (
+					<Badge color="#c8a2ff" data-testid="finding-detail-rule">
+						{current.ruleId}
+					</Badge>
+				) : null}
 			</PanelHead>
-			<div style={{ fontSize: 13, color: "#c3ccd9" }}>{current.message}</div>
+			<div data-testid="finding-detail-message" style={{ fontSize: 13, color: "#c3ccd9" }}>
+				{current.message}
+			</div>
+			<div style={{ fontSize: 12, color: "#6b7788", fontFamily: "monospace" }} data-testid="finding-detail-place" data-path={current.file}>
+				{current.file}:{current.line}
+			</div>
 			{current.highlight ? <ValueHighlight highlight={current.highlight} /> : null}
 			<div style={{ marginTop: 12 }}>
 				<BeforeAfter plan={current.plan} file={current.file} />

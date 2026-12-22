@@ -8,7 +8,7 @@ import { nameOf } from "@md-code/follow-architecture/report/user-report/src/grap
 import { nounOf, baseVerbOf } from "@md-code/follow-architecture/report/user-report/src/graph/words";
 import { brokenEdges } from "./placement";
 import type { Representation, Scene, ProblemEdge, Mark } from "./contract";
-import type { WrongActionStory } from "@md-code/follow-architecture/entities/story";
+import type { WrongActionStory } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const isWrongAction = (story: Scene["story"]): story is WrongActionStory =>
 	story.type === ids.WRONG_ACTION && Boolean(story.from) && Boolean(story.to?.length);

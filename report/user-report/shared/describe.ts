@@ -13,9 +13,10 @@
 //   setValue  the text an `is set` operator prints; `undefined` keeps the value
 //             the query carries (the browser reader), `""` blanks it (Node side)
 
-import { CONTAINERS, QUANTIFIERS, SCALAR_OPS } from "@md-code/follow-architecture/entities/operators";
-import { isObj, isList, type FieldValue } from "@md-code/follow-architecture/utils/field";
-import { dispatchOn } from "@md-code/follow-architecture/utils/dispatch";
+import { CONTAINERS, QUANTIFIERS, SCALAR_OPS } from "./operators";
+import { isObj, isList } from "./field";
+import type { FieldValue } from "./field";
+import { dispatchOn } from "./dispatch";
 
 // One condition line: a path, an operator, and the value it demands.
 type Condition = { path: string; op: string; value: string };
@@ -37,9 +38,11 @@ const scalarValue = (op: string, child: FieldValue, setValue: string | undefined
 // `at` with children — the index belongs to the path.
 const walkAt = (child: FieldValue, trail: string[], state: Walk): void => {
 	const src = isObj(child) ? child : { index: child };
-	const index = src.index;
-	const by = { ...src };
-	delete by.index;
+	const index = src.index as FieldValue;
+	const by: Record<string, FieldValue> = {};
+	for (const [key, value] of Object.entries(src)) {
+		if (key !== "index") by[key] = value as FieldValue;
+	}
 	const path = `${trail.join(".")}[${fmt(index)}]`;
 	if (!Object.keys(by).length) state.out.push({ path, op: "is set", value: "" });
 	else walk(by, [path], state);
@@ -72,7 +75,7 @@ const walkEntry = (key: string, child: FieldValue, state: Walk): void => {
 
 const walkRecord = (value: FieldValue, trail: string[], state: Walk): void => {
 	if (!isObj(value)) return;
-	for (const [key, child] of Object.entries(value)) walkEntry(key, child, { ...state, trail });
+	for (const [key, child] of Object.entries(value)) walkEntry(key, child as FieldValue, { ...state, trail });
 };
 
 const walkLeaf = (value: FieldValue, trail: string[], state: Walk): void => {

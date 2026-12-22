@@ -6,7 +6,7 @@ import React from "react";
 import styled from "styled-components";
 import { AboutPanel, CategoryPanel, OrphanPanel, HelpPanel, TopPanel } from "./summary-panels";
 import type { ScreenProps } from "./contract";
-import type { EnrichedFinding } from "@md-code/follow-architecture/entities/overview/finding";
+import type { EnrichedFinding } from "@md-code/follow-architecture/report/user-report/shared/types";
 
 const Grid = styled.div`
 	display: grid;
@@ -35,7 +35,7 @@ export const SummaryScreen = ({ data }: ScreenProps): React.JSX.Element => {
 	const top = [...findings].sort(byCategory).slice(0, 4);
 
 	return (
-		<Grid>
+		<Grid data-testid="summary-panel">
 			<Column>
 				<AboutPanel data={data} />
 				<CategoryPanel data={data} />

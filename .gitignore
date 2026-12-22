@@ -7,6 +7,8 @@ node_modules
 # Build Outputs
 build
 dist
+!tests/Fixtures/**/dist/
+!tests/Fixtures/**/node_modules/
 # …except the overview's bundler: it is SOURCE (it compiles `report/user-report/src`
 # on first use and caches the result in os.tmpdir()), so it must ship with the
 # package — a published copy without it fails on `--overview`.

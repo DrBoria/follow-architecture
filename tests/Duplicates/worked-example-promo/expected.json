@@ -1,0 +1,19 @@
+{
+	"findings": [
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 4, "rule": "proper-values", "branch": "d", "what": "Section", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 10, "rule": "proper-values", "branch": "d", "what": "Title", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 16, "rule": "proper-values", "branch": "d", "what": "Row", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 22, "rule": "proper-values", "branch": "d", "what": "Label", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 4, "rule": "proper-documentation", "branch": "a", "what": "Section", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 10, "rule": "proper-documentation", "branch": "a", "what": "Title", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 16, "rule": "proper-documentation", "branch": "a", "what": "Row", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 22, "rule": "proper-documentation", "branch": "a", "what": "Label", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 27, "rule": "proper-documentation", "branch": "a", "what": "TrackButton", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoBox/PromoBox.tsx", "line": 4, "rule": "one-responsibility", "branch": "a", "what": "PromoBox.tsx", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoPanel/PromoPanel.tsx", "line": 3, "rule": "no-tailwind", "branch": "a", "what": "PromoPanel", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoTag/PromoTag.tsx", "line": 6, "rule": "proper-values", "branch": "b", "what": "Label", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoTag/PromoTag.tsx", "line": 6, "rule": "proper-values", "branch": "d", "what": "Label", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoTag/PromoTag.tsx", "line": 6, "rule": "proper-values", "branch": "e", "what": "Label", "severity": "error" },
+		{ "path": "packages/components/molecules/PromoTag/PromoTag.tsx", "line": 3, "rule": "one-responsibility", "branch": "a", "what": "PromoTag.tsx", "severity": "error" }
+	]
+}
