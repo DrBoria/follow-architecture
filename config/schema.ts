@@ -174,8 +174,10 @@ export interface FaOptions {
 	readonly gates?: readonly string[];
 	readonly maxFileLines?: number;
 	readonly actions?: FaActions;
-	/** Output path of the atomic HTML report (default `<cacheDir>/report.html`). */
-	readonly reportHtmlPath?: string;
+	/** Explicit tsconfig(s) for this consumer: a path, a list of paths, or `null` (the nearest `tsconfig.json` upward is used). */
+	readonly tsconfig?: string | readonly string[] | null;
+	/** Output path of the atomic HTML report (default `<cacheDir>/report.html`); `false` disables the HTML report. */
+	readonly reportHtmlPath?: string | false;
 }
 
 /** One match the Evaluator produces (§4, §2.3): the Evaluator returns a match of a predicate. */
@@ -201,7 +203,12 @@ export const FA_META: Rule.RuleMetaData = {
 			type: "object",
 			properties: {
 				architecturePath: { type: "string" },
-				reportHtmlPath: { type: "string" },
+				reportHtmlPath: {
+					anyOf: [{ type: "string" }, { type: "boolean", enum: [false] }],
+				},
+				tsconfig: {
+					anyOf: [{ type: "string" }, { type: "null" }, { type: "array", items: { type: "string" } }],
+				},
 				normalizeVersion: { type: "number" },
 				framework: { type: "string" },
 				capabilities: { type: "array", items: { type: "string" } },

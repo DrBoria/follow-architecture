@@ -5,6 +5,15 @@ All notable changes to `@md-code/follow-architecture` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.9] - 2026-12-22
+
+### Fixed
+
+- Restored `tsconfig` option and made `reportHtmlPath` explicitly opt-in (accepts `false`).
+- README rewritten for `faPlugin` + `createEslintPlugin`/`createSagaRule` wiring and current options.
+- Shared shell fixes included: ESLint `ConfigArray` scope, default settings and opt-in HTML report (`@md-code/eslint-plugin` `^0.0.3`).
+- Rebuilt report bundle against the updated `@md-code/components` `^0.0.6`, `@md-code/utils` `^0.0.5` and `@md-code/eslint-plugin` `^0.0.3` dependencies (includes the EdgeLayer cross-marker fix).
+
 ## [0.3.8] - 2026-12-22
 
 ### Changed

@@ -93,6 +93,7 @@ export const faPlugin: SagaRulePlugin<FaOptions, FaConfig> = {
 		const payload = faPayloadOf(config, compiled.keySpec);
 		return {
 			config,
+			tsconfig: raw.tsconfig ?? null,
 			layers: faLayerHashes(payload),
 			normalizeLayer: faNormalizeLayerPayload(payload),
 			aliasMaps: compiled.aliases,
