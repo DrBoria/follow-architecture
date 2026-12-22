@@ -33,7 +33,7 @@ const { createSagaRule } = require("@md-code/eslint-plugin/rule/create-saga-rule
 const { faPlugin } = require("@md-code/follow-architecture");
 
 const plugin = createEslintPlugin(
-	{ name: "md-code-arch", version: "0.3.9" },
+	{ name: "md-code-arch", version: "0.3.10" },
 	{ "follow-architecture": createSagaRule(faPlugin) },
 );
 
