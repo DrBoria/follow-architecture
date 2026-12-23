@@ -79,7 +79,15 @@ const accessorLabelOf = (access: FaScopeAccess): string => {
 
 const scopeOf = (entry: ParsedWhere, cell: FaActionCell): string[] => {
 	if (entry.type === "entity" && entry.via === "import") return [];
-	return (cell.scopeAccess ?? []).map(accessorLabelOf).filter((label) => label.length > 0);
+	// One pass: every accessor is labelled and the empty ones are dropped inline —
+	// the previous `map(...).filter(...)` allocated two arrays per edge.
+	const out: string[] = [];
+	for (const access of cell.scopeAccess ?? []) {
+		const label = accessorLabelOf(access);
+		if (label.length > 0) out.push(label);
+	}
+
+	return out;
 };
 
 const viaOf = (entry: ParsedWhere): string => {
@@ -329,8 +337,27 @@ const entityNodesOf = (plan: CompiledFaPlan): EntityNode[] =>
 		};
 	});
 
-const brokenCountOf = (violations: readonly GraphViolation[], kind: string, targetEntity: string): number =>
-	violations.filter((violation) => violation.kind === kind && violation.entity === targetEntity).length;
+/**
+ * The violation count per (kind, target entity), nested by kind so no key can
+ * collide. Built once and read per edge: counting over the whole violation list
+ * for every edge was O(edges × violations).
+ */
+const brokenCountsOf = (violations: readonly GraphViolation[]): Map<string, Map<string, number>> => {
+	const byKind = new Map<string, Map<string, number>>();
+	for (const violation of violations) {
+		let byEntity = byKind.get(violation.kind);
+		if (byEntity === undefined) {
+			byEntity = new Map<string, number>();
+			byKind.set(violation.kind, byEntity);
+		}
+		byEntity.set(violation.entity, (byEntity.get(violation.entity) ?? 0) + 1);
+	}
+
+	return byKind;
+};
+
+const brokenCountOf = (counts: ReadonlyMap<string, ReadonlyMap<string, number>>, kind: string, targetEntity: string): number =>
+	counts.get(kind)?.get(targetEntity) ?? 0;
 
 const actorEntitiesOf = (edge: AccessEdge): string[] =>
 	edge.actorEntity ? [edge.actorEntity] : (edge.actorEntities ?? []);
@@ -358,12 +385,13 @@ const mentionEdgesOf = (
 ): AccessEdge[] => {
 	const out: AccessEdge[] = [];
 	const seen = new Set<string>();
+	const brokenCounts = brokenCountsOf(violations);
 	for (const [actor, list] of Object.entries(mentions)) {
 		for (const mention of list) {
 			const key = `${mention.kind}:${actor}->${mention.targetEntity}`;
 			if (seen.has(key)) continue;
 			seen.add(key);
-			const brokenCount = brokenCountOf(violations, mention.kind, mention.targetEntity);
+			const brokenCount = brokenCountOf(brokenCounts, mention.kind, mention.targetEntity);
 			out.push({
 				kind: mention.kind,
 				kinds: [mention.kind],
@@ -440,9 +468,10 @@ const entityEdgesOf = (
 ): AccessEdge[] => {
 	const out: AccessEdge[] = [];
 	const seen = new Set<string>();
+	const brokenCounts = brokenCountsOf(violations);
 	for (const edge of edges) {
 		const targetEntity = edge.target;
-		const brokenCount = brokenCountOf(violations, edge.kind, targetEntity);
+		const brokenCount = brokenCountOf(brokenCounts, edge.kind, targetEntity);
 		for (const fromEntity of actorEntitiesOf(edge)) {
 			if (fromEntity.length === 0) continue;
 			const key = `${edge.kind}:${fromEntity}->${targetEntity}`;

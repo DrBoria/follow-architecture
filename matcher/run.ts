@@ -333,6 +333,21 @@ const actionsMatches = (
   const matchesOut: FaMatch[] = [];
   const classification = gates.classification;
   const entityBySlug = new Map(entities.map((entity) => [entity.slug, entity]));
+  // The target entities of one file, derived once per file and shared by every
+  // source record: building the Set per edge was O(edges × records of target).
+  const targetEntitiesByFile = new Map<number, ReadonlySet<string>>();
+  const targetEntitiesOf = (fileId: number): ReadonlySet<string> => {
+    const cached = targetEntitiesByFile.get(fileId);
+    if (cached !== undefined) return cached;
+    const slugs = new Set<string>();
+    for (const targetId of recordIndex.recordsByFile.get(fileId) ?? []) {
+      const slug = classification.recordEntity.get(targetId);
+      if (slug !== undefined) slugs.add(slug);
+    }
+    targetEntitiesByFile.set(fileId, slugs);
+
+    return slugs;
+  };
   const view = stream.edges;
   for (let nodeId = 0; nodeId < view.nodeCount; nodeId += 1) {
     const edges: readonly ForwardEdge[] = edgesFrom(view, nodeId);
@@ -343,12 +358,7 @@ const actionsMatches = (
       if (edge.dstNodeId === 0) continue;
       const relationName = relationKindOf(edge.edgeKind);
       const targetFileKey = recordIndex.fileKeyByFile.get(edge.dstNodeId) ?? null;
-      const targetRecords = recordIndex.recordsByFile.get(edge.dstNodeId) ?? [];
-      const targetEntities = new Set<string>();
-      for (const targetId of targetRecords) {
-        const slug = classification.recordEntity.get(targetId);
-        if (slug !== undefined) targetEntities.add(slug);
-      }
+      const targetEntities = targetEntitiesOf(edge.dstNodeId);
       for (const recordId of sourceRecords) {
         const actorSlug = classification.recordEntity.get(recordId);
         if (actorSlug === undefined) continue;

@@ -5,6 +5,13 @@ All notable changes to `@md-code/follow-architecture` are documented here.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-23
+
+### Changed
+
+- Matcher action checks cache target entities per file and report access builds violation
+  counts once, replacing per-edge scans/sets.
+
 ## [0.3.10] - 2026-12-22
 
 ### Fixed
